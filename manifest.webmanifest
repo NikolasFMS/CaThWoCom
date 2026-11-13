@@ -1,0 +1,32 @@
+{
+  "id": "./",
+  "name": "Ловлю на слове! — Настольная игра",
+  "short_name": "На слове!",
+  "description": "Электронный помощник для настольной игры «Ловлю на слове!» (Стиль Жизни): кубики, таймер 90 сек, буквы и учёт кристаллов.",
+  "theme_color": "#0d9488",
+  "background_color": "#f8fafc",
+  "display": "standalone",
+  "start_url": "./",
+  "scope": "./",
+  "lang": "ru",
+  "icons": [
+    {
+      "src": "./pwa-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./pwa-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./pwa-maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

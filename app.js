@@ -1,0 +1,2455 @@
+/**
+ * «Ловлю на слове!» (Lifestyle / Стиль Жизни)
+ * Progressive Web App — 100% offline capable.
+ */
+
+import { DIE_TITLES_EN, LETTER_TILES_EN, CATEGORIES_EN, UI_STRINGS } from './i18n.js';
+import { CLASSIC_CATEGORY_TAGS, EXTRA_CATEGORIES_RU } from './categories_extra.js';
+
+// =============================================================================
+// 1. STORAGE KEYS (STRICTLY ISOLATED PREFIX FOR GITHUB PAGES MULTI-APP HOSTING)
+// =============================================================================
+
+const APP_STORAGE_PREFIX = 'cathwocom_lovlyu_na_slove_v3_';
+const STORAGE_KEY = `${APP_STORAGE_PREFIX}active_state`;
+const ROSTER_KEY = `${APP_STORAGE_PREFIX}player_roster`;
+const SETTINGS_KEY = `${APP_STORAGE_PREFIX}app_settings`;
+
+const LEGACY_STORAGE_KEY = 'lovlyu_na_slove_lifestyle_strict_v2_active_state';
+const LEGACY_ROSTER_KEY = 'lovlyu_na_slove_lifestyle_strict_v2_player_roster';
+const LEGACY_SETTINGS_KEY = 'lovlyu_na_slove_lifestyle_strict_v2_app_settings';
+
+let currentLang = 'ru';
+
+function str() {
+  return UI_STRINGS[currentLang] || UI_STRINGS.ru;
+}
+
+function getLocalizedCategory(cat) {
+  if (!cat) return null;
+  if (currentLang === 'en' && CATEGORIES_EN[cat.id]) {
+    return { ...cat, ...CATEGORIES_EN[cat.id] };
+  }
+  return cat;
+}
+
+function getDieTitle(dieNum) {
+  return currentLang === 'en' ? DIE_TITLES_EN[dieNum] : DIE_TITLES[dieNum];
+}
+
+// =============================================================================
+// 2. VECTOR ICONS (SVG STRINGS)
+// =============================================================================
+
+const UI_ICONS = {
+  dices: `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="12" height="12" x="2" y="10" rx="2" ry="2"/><path d="m17.92 14 3.5-3.5a2.41 2.41 0 0 0 0-3.41l-4.5-4.5a2.41 2.41 0 0 0-3.41 0L10 6.08"/><circle cx="8" cy="16" r="1"/><circle cx="6" cy="14" r="1"/><circle cx="10" cy="18" r="1"/></svg>`,
+  clock: `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>`,
+  users: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>`,
+  check: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>`,
+  rotate: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 21h5v-5"/></svg>`,
+  info: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>`,
+  layers: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 12.5-9.17 4.16a2 2 0 0 1-1.66 0L2 12.5"/><path d="m22 17.5-9.17 4.16a2 2 0 0 1-1.66 0L2 17.5"/></svg>`,
+  arrowRight: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>`,
+  play: `<svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>`,
+  pause: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.5"><rect width="4" height="16" x="6" y="4"/><rect width="4" height="16" x="14" y="4"/></svg>`,
+  trash: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>`,
+  crown: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m2 4 3 12h14l3-12-6 7-4-7-4 7-6-7zm3 16h14"/></svg>`,
+  plus: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 5v14"/><path d="M5 12h14"/></svg>`,
+  minus: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M5 12h14"/></svg>`,
+  help: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg>`,
+  sun: `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>`,
+  moon: `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>`,
+  volume2: `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>`,
+  volumeX: `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="22" x2="16" y1="9" y2="15"/><line x1="16" x2="22" y1="9" y2="15"/></svg>`,
+  vibrate: `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m2 8 2 2-2 2 2 2-2 2"/><path d="m22 8-2 2 2 2-2 2 2 2"/><rect width="8" height="14" x="8" y="5" rx="1"/></svg>`,
+  vibrateOff: `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m2 8 2 2-2 2 2 2-2 2"/><path d="m22 8-2 2 2 2-2 2 2 2"/><rect width="8" height="14" x="8" y="5" rx="1"/><line x1="2" x2="22" y1="2" y2="22"/></svg>`
+};
+
+// Generic thematic vector icon generator for extra D20 sides
+function getThematicVectorIcon(type, size = 32) {
+  const s = size;
+  switch (type) {
+    case 'pizza': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><path d="m12 2-8.5 16.5A2 2 0 0 0 5.2 21.3a17 17 0 0 0 13.6 0 2 2 0 0 0 1.7-2.8L12 2Z"/><circle cx="12" cy="11" r="1"/><circle cx="10" cy="15" r="1"/><circle cx="14" cy="16" r="1"/></svg>`;
+    case 'coffee': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 8h1a4 4 0 1 1 0 8h-1"/><path d="M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4Z"/><line x1="6" x2="6" y1="2" y2="4"/><line x1="10" x2="10" y1="2" y2="4"/><line x1="14" x2="14" y1="2" y2="4"/></svg>`;
+    case 'shopping-basket': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><path d="m5 11 4-7"/><path d="m19 11-4-7"/><path d="M2 11h20"/><path d="m3.5 11 1.6 7.4a2 2 0 0 0 2 1.6h9.8a2 2 0 0 0 2-1.6l1.6-7.4"/></svg>`;
+    case 'croissant': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><path d="m14 7 3-3a5 5 0 0 1 7 7l-3 3"/><path d="M10 17 7 20a5 5 0 0 1-7-7l3-3"/><path d="m5 10 9 9"/><path d="m10 5 9 9"/></svg>`;
+    case 'flame': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></svg>`;
+    case 'milk': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 2h8"/><path d="M9 2v3h6V2"/><path d="M8 8a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V10a2 2 0 0 0-2-2Z"/></svg>`;
+    case 'beef': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12.5" cy="8.5" r="2.5"/><path d="M12.5 2a6.5 6.5 0 0 0-6.22 8.41C5.1 11.8 4 13.8 4 16a6 6 0 0 0 6 6c2.2 0 4.2-1.1 5.59-2.28A6.5 6.5 0 1 0 12.5 2Z"/></svg>`;
+    case 'fish': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><path d="M6.5 12c.94-3.46 4.94-6 8.5-6 3.56 0 6.06 2.54 7 6-.94 3.47-3.44 6-7 6s-7.56-2.53-8.5-6Z"/><path d="M18 12h.01"/><path d="M2 16l4.5-4L2 8"/></svg>`;
+    case 'soup': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 21a9 9 0 0 0 9-9H3a9 9 0 0 0 9 9Z"/><path d="M7 8V3"/><path d="M12 7V3"/><path d="M17 8V3"/></svg>`;
+    case 'salad': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 21a9 9 0 0 0 9-9H3a9 9 0 0 0 9 9Z"/><path d="M10 7a3 3 0 1 1 6 0"/><path d="M13 4a2 2 0 1 1 4 0"/></svg>`;
+    case 'cake': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-8a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8"/><path d="M4 16s2-1 4-1 4 1 4 1 2-1 4-1 4 1 4 1"/><path d="M2 21h20"/><circle cx="12" cy="5" r="2"/></svg>`;
+    case 'egg': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22c4.97 0 9-4.03 9-9 0-4.97-4.03-11-9-11S3 8.03 3 13c0 4.97 4.03 9 9 9Z"/></svg>`;
+    case 'cup-soda': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 8 1.75 12.28A2 2 0 0 0 9.72 22h4.56a2 2 0 0 0 1.97-1.72L18 8"/><path d="M5 8h14"/><path d="M7 15h10"/><path d="m12 2 1 6"/></svg>`;
+    case 'nut': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>`;
+    case 'chef-hat': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 13.8a4.5 4.5 0 1 1 2.6-7.8A4.5 4.5 0 0 1 18 8.6a4.5 4.5 0 1 1 0 5.2"/><path d="M6 17h12v4H6z"/></svg>`;
+    case 'truck': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2"/><circle cx="7" cy="18" r="2"/><path d="M9 18h6"/><circle cx="17" cy="18" r="2"/><path d="M19 18h2a1 1 0 0 0 1-1v-5l-3-4h-5v10Z"/></svg>`;
+    case 'wrench': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>`;
+    case 'smartphone': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><rect width="14" height="20" x="5" y="2" rx="2" ry="2"/><path d="M12 18h.01"/></svg>`;
+    case 'orbit': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><ellipse cx="12" cy="12" rx="10" ry="4" transform="rotate(45 12 12)"/></svg>`;
+    case 'plane': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z"/></svg>`;
+    case 'ship': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 20a6 6 0 0 0 6 0 6 6 0 0 1 6 0 6 6 0 0 0 6 0"/><path d="M4 17l1.5-6h13L20 17"/><path d="M9 11V4h6v7"/></svg>`;
+    case 'train': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><rect width="16" height="16" x="4" y="3" rx="2"/><path d="M4 11h16"/><circle cx="8" cy="15" r="1"/><circle cx="16" cy="15" r="1"/><path d="m8 19-3 3"/><path d="m16 19 3 3"/></svg>`;
+    case 'cpu': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><rect width="16" height="16" x="4" y="4" rx="2"/><rect width="6" height="6" x="9" y="9"/><path d="M9 1v3"/><path d="M15 1v3"/><path d="M9 20v3"/><path d="M15 20v3"/><path d="M20 9h3"/><path d="M20 14h3"/><path d="M1 9h3"/><path d="M1 14h3"/></svg>`;
+    case 'home': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>`;
+    case 'gauge': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg>`;
+    case 'speaker': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><rect width="16" height="20" x="4" y="2" rx="2"/><circle cx="12" cy="14" r="4"/><circle cx="12" cy="6" r="1"/></svg>`;
+    case 'bike': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><circle cx="5.5" cy="17.5" r="3.5"/><circle cx="18.5" cy="17.5" r="3.5"/><path d="M15 6a1 1 0 1 0 0-2 1 1 0 0 0 0 2zm-3 11.5L9 6H6m6 11.5 3-7 4 3.5"/></svg>`;
+    case 'battery-charging': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 7h1a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2h-2"/><path d="M6 7H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h1"/><path d="m11 7-3 5h4l-3 5"/><line x1="22" x2="22" y1="11" y2="13"/></svg>`;
+    case 'shield': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>`;
+    case 'hammer': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><path d="m15 12-8.5 8.5a2.12 2.12 0 0 1-3-3L12 9"/><path d="M17.64 15 22 10.64"/><path d="m20.91 3.26-6.36 6.36"/><path d="m14.55 9.62-4.95-4.95 2.12-2.12a2.83 2.83 0 0 1 4 0l1.71 1.71a2.83 2.83 0 0 1 0 4z"/></svg>`;
+    case 'camera': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>`;
+    case 'bot': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><rect width="18" height="12" x="3" y="6" rx="2"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><path d="M12 2v4"/><path d="M2 12h1"/><path d="M21 12h1"/></svg>`;
+    case 'feather': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.24 12.24a6 6 0 0 0-8.49-8.49L5 10.5V19h8.5z"/><line x1="16" x2="2" y1="8" y2="22"/></svg>`;
+    case 'bug': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><rect width="8" height="14" x="8" y="6" rx="4"/><path d="m19 7-3 2"/><path d="m5 7 3 2"/><path d="m19 19-3-2"/><path d="m5 19 3-2"/><path d="M20 13h-4"/><path d="M4 13h4"/></svg>`;
+    case 'mountain': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><path d="m8 3 4 8 5-5 5 15H2L8 3z"/></svg>`;
+    case 'trees': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 10v.2A3 3 0 0 1 8.9 16H5a3 3 0 0 1-1-5.8V10a3 3 0 0 1 6 0Z"/><path d="M7 16v6"/><path d="M13 19v3"/><path d="M12 19h8.3a1 1 0 0 0 .7-1.7L18 14h.3a1 1 0 0 0 .7-1.7L16 9h.2a1 1 0 0 0 .8-1.7L13 3l-4 4.3a1 1 0 0 0 .8 1.7H10l-3 3.3a1 1 0 0 0 .7 1.7H8l-3 3.3a1 1 0 0 0 .7 1.7H12"/></svg>`;
+    case 'flower-2': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 16.5A4.5 4.5 0 1 1 7.5 12 4.5 4.5 0 1 1 12 7.5a4.5 4.5 0 1 1 4.5 4.5 4.5 4.5 0 1 1-4.5 4.5z"/></svg>`;
+    case 'cloud-rain': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"/><path d="M16 14v6"/><path d="M8 14v6"/><path d="M12 16v6"/></svg>`;
+    case 'tornado': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 4H3"/><path d="M18 8H6"/><path d="M19 12H9"/><path d="M16 16h-6"/><path d="M11 20H9"/></svg>`;
+    case 'cloud': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></svg>`;
+    case 'paw-print': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="4" r="2"/><circle cx="18" cy="8" r="2"/><circle cx="20" cy="16" r="2"/><path d="M9 10a5 5 0 0 1 5 5v2a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2v-2a5 5 0 0 1 5-5z"/></svg>`;
+    case 'compass': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>`;
+    case 'gem': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 3h12l4 6-10 13L2 9Z"/><path d="M11 3 8 9l4 13 4-13-3-6"/><path d="M2 9h20"/></svg>`;
+    case 'bone': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 10c.7-.7 1.69-.9 2.5-.5a2.5 2.5 0 1 1-1 4.5 2.5 2.5 0 1 1-4.5-1c.4-.81.2-1.8-.5-2.5l-4-4c-.7-.7-1.69-.9-2.5-.5a2.5 2.5 0 1 1 1-4.5 2.5 2.5 0 1 1 4.5 1c-.4.81-.2 1.8.5 2.5z"/></svg>`;
+    case 'heart': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>`;
+    case 'droplets': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 16.3c2.2 0 4-1.83 4-4.05 0-1.16-.57-2.26-1.71-3.19S7.29 6.75 7 5.3c-.29 1.45-1.14 2.84-2.29 3.76S3 11.1 3 12.25c0 2.22 1.8 4.05 4 4.05z"/><path d="M12.56 6.6A10.97 10.97 0 0 0 14 3.02c.5 2.5 2 4.9 4 6.5s3 3.5 3 5.5a6.98 6.98 0 0 1-11.91 4.97"/></svg>`;
+    case 'moon': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>`;
+    case 'landmark': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" x2="21" y1="22" y2="22"/><line x1="6" x2="6" y1="18" y2="11"/><line x1="10" x2="10" y1="18" y2="11"/><line x1="14" x2="14" y1="18" y2="11"/><line x1="18" x2="18" y1="18" y2="11"/><polygon points="12 2 20 7 4 7"/></svg>`;
+    case 'graduation-cap': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/></svg>`;
+    case 'hourglass': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 22h14"/><path d="M5 2h14"/><path d="M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22"/><path d="M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2"/></svg>`;
+    case 'coins': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><circle cx="8" cy="8" r="6"/><path d="M18.09 10.37A6 6 0 1 1 10.34 18"/><path d="M7 6h1v4"/></svg>`;
+    case 'map-pin': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>`;
+    case 'scale': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><path d="m16 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"/><path d="m2 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"/><path d="M7 21h10"/><path d="M12 3v18"/><path d="M3 7h2c2 0 5-1 7-2 2 1 5 2 7 2h2"/></svg>`;
+    case 'languages': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><path d="m5 8 6 6"/><path d="m4 14 6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="m22 22-5-10-5 10"/><path d="M14 18h6"/></svg>`;
+    case 'stethoscope': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><path d="M4.8 2.3A.3.3 0 1 0 5 2H4a2 2 0 0 0-2 2v5a6 6 0 0 0 6 6v0a6 6 0 0 0 6-6V4a2 2 0 0 0-2-2h-1a.2.2 0 1 0 .3.3"/><path d="M8 15v1a6 6 0 0 0 6 6v0a6 6 0 0 0 6-6v-4"/><circle cx="20" cy="10" r="2"/></svg>`;
+    case 'anchor': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="5" r="3"/><line x1="12" x2="12" y1="22" y2="8"/><path d="M5 12H2a10 10 0 0 0 20 0h-3"/></svg>`;
+    case 'library': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><path d="m16 6 4 14"/><path d="M12 6v14"/><path d="M8 8v12"/><path d="M4 4v16"/></svg>`;
+    case 'book-marked': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1-2.5-2.5Z"/><polyline points="10 2 10 10 13 7 16 10 16 2"/></svg>`;
+    case 'smile': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" x2="9.01" y1="9" y2="9"/><line x1="15" x2="15.01" y1="9" y2="9"/></svg>`;
+    case 'map': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"/><line x1="9" x2="9" y1="3" y2="18"/><line x1="15" x2="15" y1="6" y2="21"/></svg>`;
+    case 'heart-handshake': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/><path d="M12 5 9.04 7.96a2.17 2.17 0 0 0 0 3.08c.82.82 2.13.85 3 .07l2.07-1.9a2.82 2.82 0 0 1 3.18 0l1.9 1.6"/></svg>`;
+    case 'snowflake': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><line x1="2" x2="22" y1="12" y2="12"/><line x1="12" x2="12" y1="2" y2="22"/><path d="m20 16-4-4 4-4"/><path d="m4 8 4 4-4 4"/><path d="m16 4-4 4-4-4"/><path d="m8 20 4-4 4 4"/></svg>`;
+    case 'footprints': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 16v-2.38C4 11.5 2.97 10.5 3 8c.03-2.72 1.49-6 4.5-6C9.37 2 10 3.8 10 5.5c0 3.11-2 5.66-2 8.5v2"/><path d="M20 20v-2.38c0-2.12 1.03-3.12 1-5.62-.03-2.72-1.49-6-4.5-6C14.63 6 14 7.8 14 9.5c0 3.11 2 5.66 2 8.5v2"/></svg>`;
+    case 'scissors': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><line x1="20" x2="8.12" y1="4" y2="15.88"/><line x1="14.47" x2="20" y1="14.48" y2="20"/><line x1="8.12" x2="12" y1="8.12" y2="12"/></svg>`;
+    case 'target': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>`;
+    case 'music-2': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><circle cx="8" cy="18" r="4"/><path d="M12 18V2l7 4"/></svg>`;
+    case 'crown': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><path d="m2 4 3 12h14l3-12-6 7-4-7-4 7-6-7zm3 16h14"/></svg>`;
+    case 'medal': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="6"/><path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11"/></svg>`;
+    case 'tent': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><path d="m19 20 2-4-9-12-9 12 2 4"/><path d="m12 4 4 16H8z"/></svg>`;
+    case 'activity': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>`;
+    case 'wand-2': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><path d="m21.64 3.64-1.28-1.28a1.21 1.21 0 0 0-1.72 0L2.36 18.64a1.21 1.21 0 0 0 0 1.72l1.28 1.28a1.2 1.2 0 0 0 1.72 0L21.64 5.36a1.2 1.2 0 0 0 0-1.72Z"/><path d="m14 7 3 3"/></svg>`;
+    case 'film': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><rect width="20" height="20" x="2" y="2" rx="2.18" ry="2.18"/><line x1="7" x2="7" y1="2" y2="22"/><line x1="17" x2="17" y1="2" y2="22"/><line x1="2" x2="22" y1="12" y2="12"/><line x1="2" x2="7" y1="7" y2="7"/><line x1="2" x2="7" y1="17" y2="17"/><line x1="17" x2="22" y1="17" y2="17"/><line x1="17" x2="22" y1="7" y2="7"/></svg>`;
+    case 'party-popper': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><path d="M5.8 11.3 2 22l10.7-3.79"/><path d="M4 3h.01"/><path d="M22 8h.01"/><path d="M15 2h.01"/><path d="M22 20h.01"/></svg>`;
+    case 'shield-alert': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/></svg>`;
+    case 'search': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>`;
+    case 'disc': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="2"/></svg>`;
+    case 'drama': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 11h.01"/><path d="M14 11h.01"/><path d="M10 15c.5.5 1.5 1 2 1s1.5-.5 2-1"/><path d="M2 12c0 5 4 9 9 9 1 0 2-.2 3-.5"/><path d="M22 12c0 5-4 9-9 9-1 0-2-.2-3-.5"/></svg>`;
+    case 'brush': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><path d="m9.06 11.9 8.07-8.06a2.85 2.85 0 1 1 4.03 4.03l-8.06 8.08"/><path d="M7.07 14.94c-1.66 0-3 1.35-3 3.02 0 1.33-2.5 1.52-2 2.02 1.08 1.1 2.49 2.02 4 2.02 2.2 0 4-1.8 4-4.04a3.01 3.01 0 0 0-3-3.02z"/></svg>`;
+    case 'flame-kindling': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2c1 3 2.5 4.5 4 6 2 2 3 4 3 6a7 7 0 1 1-14 0c0-2 1-4 3-6 1.5-1.5 3-3 4-6z"/></svg>`;
+    case 'tv': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><rect width="20" height="15" x="2" y="7" rx="2"/><polyline points="17 2 12 7 7 2"/></svg>`;
+    case 'rocket': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z"/><path d="m12 15-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z"/></svg>`;
+    case 'scroll': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 2h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a4 4 0 0 1-4-4V6a4 4 0 0 1 4-4Z"/><path d="M19 17V5a2 2 0 0 0-2-2H4"/></svg>`;
+    case 'smile-plus': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" x2="9.01" y1="9" y2="9"/><line x1="15" x2="15.01" y1="9" y2="9"/></svg>`;
+    case 'video': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><path d="m22 8-6 4 6 4V8Z"/><rect width="14" height="12" x="2" y="6" rx="2"/></svg>`;
+    case 'bell': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>`;
+    case 'swords': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><polyline points="14.5 17.5 3 6 3 3 6 3 17.5 14.5"/><line x1="13" x2="19" y1="19" y2="13"/><polyline points="9.5 6.5 18 15 21 15 21 18 15 18 6.5 9.5"/></svg>`;
+    case 'laugh': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M18 13a6 6 0 0 1-12 0Z"/><line x1="9" x2="9.01" y1="9" y2="9"/><line x1="15" x2="15.01" y1="9" y2="9"/></svg>`;
+    case 'sparkles': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/><path d="M5 3v4"/><path d="M19 17v4"/><path d="M3 5h4"/><path d="M17 19h4"/></svg>`;
+    case 'globe': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></svg>`;
+    case 'sun': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>`;
+    case 'users': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>`;
+    case 'user-check': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><polyline points="16 11 18 13 22 9"/></svg>`;
+    case 'watch': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="6"/><polyline points="12 10 12 12 13 13"/><path d="m16.13 7.66-.81-4.05a2 2 0 0 0-2-1.61h-2.68a2 2 0 0 0-2 1.61l-.78 4.05"/><path d="m7.88 16.36.8 4a2 2 0 0 0 2 1.61h2.72a2 2 0 0 0 2-1.61l.81-4.05"/></svg>`;
+    case 'palette': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/></svg>`;
+    case 'dices': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><rect width="12" height="12" x="2" y="10" rx="2" ry="2"/><path d="m17.92 14 3.5-3.5a2.41 2.41 0 0 0 0-3.41l-4.5-4.5a2.41 2.41 0 0 0-3.41 0L10 6.08"/><circle cx="8" cy="16" r="1"/><circle cx="6" cy="14" r="1"/><circle cx="10" cy="18" r="1"/></svg>`;
+    case 'briefcase': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 20V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/><rect width="20" height="14" x="2" y="6" rx="2"/></svg>`;
+    case 'gamepad': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><line x1="6" x2="10" y1="12" y2="12"/><line x1="8" x2="8" y1="10" y2="14"/><line x1="15" x2="15.01" y1="13" y2="13"/><line x1="18" x2="18.01" y1="11" y2="11"/><rect width="20" height="12" x="2" y="6" rx="2"/></svg>`;
+    case 'trophy': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>`;
+    case 'zap': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>`;
+    case 'waves': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 6c.6.5 1.2 1 2.5 1C7 7 7 5 9.5 5c2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1"/><path d="M2 12c.6.5 1.2 1 2.5 1 2.5 0 2.5-2 5-2 2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1"/><path d="M2 18c.6.5 1.2 1 2.5 1 2.5 0 2.5-2 5-2 2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1"/></svg>`;
+    case 'sprout': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg>`;
+    case 'sofa': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 9V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v3"/><path d="M2 11v5a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-5a2 2 0 0 0-4 0v2H6v-2a2 2 0 0 0-4 0Z"/><path d="M4 18v2"/><path d="M20 18v2"/></svg>`;
+    case 'shopping-bag': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>`;
+    case 'bath': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6 6.5 3.5a1.5 1.5 0 0 0-1-.5C4.683 3 4 3.683 4 4.5V17a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"/><line x1="10" x2="8" y1="5" y2="7"/><line x1="2" x2="22" y1="12" y2="12"/><line x1="7" x2="7" y1="19" y2="21"/><line x1="17" x2="17" y1="19" y2="21"/></svg>`;
+    case 'key': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></svg>`;
+    case 'alarm-clock': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2"/><path d="M5 3 2 6"/><path d="m22 6-3-3"/><path d="M6.38 18.7 4 21"/><path d="M17.64 18.67 20 21"/></svg>`;
+    case 'message-circle': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg>`;
+    case 'radio': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9"/><path d="M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5"/><circle cx="12" cy="12" r="2"/><path d="M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5"/><path d="M19.1 4.9C23 8.8 23 15.1 19.1 19"/></svg>`;
+    case 'brain': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z"/><path d="M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z"/><path d="M12 5v13"/></svg>`;
+    case 'volume-2': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>`;
+    case 'wind': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.7 7.7a2.5 2.5 0 1 1 1.8 4.3H2"/><path d="M9.6 4.6A2 2 0 1 1 11 8H2"/><path d="M12.6 19.4A2 2 0 1 0 14 16H2"/></svg>`;
+    case 'layers': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 12.5-9.17 4.16a2 2 0 0 1-1.66 0L2 12.5"/><path d="m22 17.5-9.17 4.16a2 2 0 0 1-1.66 0L2 17.5"/></svg>`;
+    case 'star': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>`;
+    case 'gift': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13"/><path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5A4.8 8 0 0 1 12 8a4.8 8 0 0 1 4.5-5 2.5 2.5 0 0 1 0 5"/></svg>`;
+    case 'baby': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 12h.01"/><path d="M15 12h.01"/><path d="M10 16c.5.3 1.2.5 2 .5s1.5-.2 2-.5"/><path d="M19 6.3a9 9 0 0 1 1.8 3.9 2 2 0 0 1 0 3.6 9 9 0 0 1-17.6 0 2 2 0 0 1 0-3.6A9 9 0 0 1 12 3c2 0 3.5 1.1 3.5 2.5s-.9 2.5-2 2.5c-.8 0-1.5-.4-1.5-1"/></svg>`;
+    case 'umbrella': return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 12a10.06 10.06 1 0 0-20 0Z"/><path d="M12 12v8a2 2 0 0 0 4 0"/><path d="M12 2v1"/></svg>`;
+    default: return `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg>`;
+  }
+}
+
+// Render icon for a category (Authentic SVG file or matching thematic SVG)
+function renderCategoryIcon(cat, size = 38) {
+  if (!cat) return `<span style="font-size:${size * 0.7}px;">?</span>`;
+  if (cat.iconPath) {
+    return `<img class="category-icon-img" src="${cat.iconPath}" alt="${cat.shortName}" width="${size}" height="${size}" style="object-fit:contain;pointer-events:none;user-select:none;" loading="eager" decoding="sync">`;
+  }
+  return getThematicVectorIcon(cat.iconType, size);
+}
+
+// =============================================================================
+// 3. 192 THEMATIC CATEGORIES (32 SIDES PER DIE)
+// =============================================================================
+
+const DIE_TITLES = {
+  1: 'Кубик 1: Еда, напитки, дом, быт и покупки',
+  2: 'Кубик 2: Техника, бренды, офис, соцсети и тренды',
+  3: 'Кубик 3: Природа, животные, тело, сезоны и чувства',
+  4: 'Кубик 4: Мир, имена, эмоции, действия и школа',
+  5: 'Кубик 5: Игры, спорт, формы, одежда и подарки',
+  6: 'Кубик 6: Кино, книги, мистика, мемы и юмор'
+};
+
+const CLASSIC_CATEGORIES_RU = [
+  // КУБИК 1 (20)
+  { id: 'cook_dishes', name: 'Блюда из кулинарной книги', shortName: 'Кулинарные блюда', iconPath: './assets/icons/dishes.svg', iconType: 'utensils', examples: ['Борщ', 'Бефстроганов', 'Блины', 'Буритто', 'Баница'], desc: 'Любые готовые блюда, супы, салаты, гарниры, закуски, выпечка.', officialDieIndex: 1 },
+  { id: 'fruits_veggies', name: 'Фрукты и овощи', shortName: 'Фрукты и овощи', iconPath: './assets/icons/fruit.svg', iconType: 'apple', examples: ['Банан', 'Брокколи', 'Баклажан', 'Брусника', 'Брюква'], desc: 'Свежие или приготовленные плоды растений, ягоды, бахчевые, корнеплоды.', officialDieIndex: 1 },
+  { id: 'sweets_brands', name: 'Сладости и торговые марки сладостей', shortName: 'Сладости и конфеты', iconPath: './assets/icons/candy.svg', iconType: 'candy', examples: ['Безе', 'Барни', 'Баунти', 'Батончик', 'Булочка'], desc: 'Конфеты, шоколад, пирожные, десерты, выпечка, мороженое и их бренды.', officialDieIndex: 1 },
+  { id: 'drinks_brands', name: 'Напитки и марки напитков', shortName: 'Напитки и марки', iconPath: './assets/icons/drinks.svg', iconType: 'glass', examples: ['Байкал', 'Боржоми', 'Бурбон', 'Бренди', 'Березовый сок'], desc: 'Безалкогольные и алкогольные напитки, чаи, кофе, соки, лимонады, бренды.', officialDieIndex: 1 },
+  { id: 'grocery_food', name: 'Бакалея и продукты питания', shortName: 'Бакалея и продукты', iconType: 'shopping-basket', examples: ['Батон', 'Брынза', 'Базилик', 'Бублик', 'Бобы'], desc: 'Крупы, молочные продукты, хлеб, мука, специи, соусы, консервы и сыры.', officialDieIndex: 1 },
+  { id: 'restaurants_cafes', name: 'Кафе, рестораны и кухни мира', shortName: 'Кухни мира и кафе', iconType: 'coffee', examples: ['Бургерная', 'Бистро', 'Булочная', 'Баварская кухня', 'Буфет'], desc: 'Заведения общепита, национальные кухни, кофейни, пиццерии, пекарни.', officialDieIndex: 1 },
+  { id: 'fast_food', name: 'Фастфуд и уличная еда', shortName: 'Фастфуд и снеки', iconType: 'pizza', examples: ['Бургер', 'Беляш', 'Буррито', 'Багет', 'Бризоль'], desc: 'Пицца, бургеры, хот-доги, шаурма, закуски и уличная еда.', officialDieIndex: 1 },
+  { id: 'baking_bread', name: 'Выпечка, хлеб и сдоба', shortName: 'Хлеб и выпечка', iconType: 'croissant', examples: ['Булочка', 'Батон', 'Бородинский', 'Бриошь', 'Бисквит'], desc: 'Хлебобулочные изделия, пироги, слойки, круассаны и караваи.', officialDieIndex: 1 },
+  { id: 'spices_sauces', name: 'Специи, соусы и приправы', shortName: 'Соусы и специи', iconType: 'flame', examples: ['Базилик', 'Барбарис', 'Бальзамик', 'Бешамель', 'Барбекю'], desc: 'Пряности, травы, маринады, соусы, уксусы и острые заправки.', officialDieIndex: 1 },
+  { id: 'dairy_cheese', name: 'Сыры и молочные продукты', shortName: 'Сыры и молоко', iconType: 'milk', examples: ['Бри', 'Брынза', 'Бифидок', 'Буррата', 'Биойогурт'], desc: 'Сорта сыра, творог, сметана, йогурты, масло и ряженка.', officialDieIndex: 1 },
+  { id: 'meat_poultry', name: 'Мясо, птица и мясные блюда', shortName: 'Мясо и деликатесы', iconType: 'beef', examples: ['Бекон', 'Буженина', 'Бефстроганов', 'Баранина', 'Биточки'], desc: 'Стейки, колбасы, шашлык, птица, ветчина и мясные полуфабрикаты.', officialDieIndex: 1 },
+  { id: 'seafood_delicacies', name: 'Рыба и морепродукты', shortName: 'Рыба и морепродукты', iconType: 'fish', examples: ['Белуга', 'Барракуда', 'Бычки', 'Брюшки', 'Барабулька'], desc: 'Морская и речная рыба, креветки, кальмары, крабы и икра.', officialDieIndex: 1 },
+  { id: 'soups_broths', name: 'Супы, бульоны и похлёбки', shortName: 'Супы и бульоны', iconType: 'soup', examples: ['Борщ', 'Бульон', 'Бозбаш', 'Ботвинья', 'Биск'], desc: 'Первые горячие и холодные блюда, супы-пюре, уха и окрошка.', officialDieIndex: 1 },
+  { id: 'salads_appetizers', name: 'Салаты и холодные закуски', shortName: 'Салаты и закуски', iconType: 'salad', examples: ['Брускетта', 'Бутерброд', 'Баклажаны', 'Битые огурцы', 'Бурата'], desc: 'Овощные и мясные салаты, канапе, тапас и фуршетные закуски.', officialDieIndex: 1 },
+  { id: 'desserts_cakes', name: 'Торты, пирожные и десерты', shortName: 'Торты и десерты', iconType: 'cake', examples: ['Бисквит', 'Брауни', 'Безе', 'Бланманже', 'Булочка с кремом'], desc: 'Кондитерские изделия, желе, муссы, пудинги и праздничные торты.', officialDieIndex: 1 },
+  { id: 'breakfast_food', name: 'Блюда и продукты на завтрак', shortName: 'Завтраки', iconType: 'egg', examples: ['Блины', 'Бутерброд', 'Бриошь', 'Бекон', 'Булка'], desc: 'Омлеты, каши, хлопья, тосты, сэндвичи и утренние блюда.', officialDieIndex: 1 },
+  { id: 'tea_coffee', name: 'Чай, кофе и горячие напитки', shortName: 'Чай и кофе', iconType: 'cup-soda', examples: ['Байховый', 'Бонго', 'Бергамот', 'Бразильский кофе', 'Брусничный морс'], desc: 'Сорта чая, кофейные напитки, какао, травяные сборы и глинтвейн.', officialDieIndex: 1 },
+  { id: 'berries_nuts', name: 'Ягоды, орехи и сухофрукты', shortName: 'Ягоды и орехи', iconType: 'nut', examples: ['Брусника', 'Бузина', 'Боярышник', 'Бразильский орех', 'Буковый орех'], desc: 'Лесные и садовые ягоды, орехи, семечки, изюм и курага.', officialDieIndex: 1 },
+  { id: 'kitchen_utensils', name: 'Посуда и кухонная утварь', shortName: 'Посуда и приборы', iconType: 'chef-hat', examples: ['Блюдце', 'Бокал', 'Банка', 'Бутылка', 'Блендер'], desc: 'Тарелки, кастрюли, сковороды, ножи, бокалы и формы для запекания.', officialDieIndex: 1 },
+  { id: 'culinary_actions', name: 'Кулинарные термины и процессы', shortName: 'Кулинарные термины', iconType: 'sparkles', examples: ['Бланширование', 'Брожение', 'Бульон', 'Бланманже', 'Брезирование'], desc: 'Варка, жарка, тушение, выпекание, нарезка и гастрономические термины.', officialDieIndex: 1 },
+
+  // КУБИК 2 (20)
+  { id: 'auto_parts_brands', name: 'Автозапчасти и марки автомобилей', shortName: 'Авто и запчасти', iconPath: './assets/icons/cars.svg', iconType: 'car', examples: ['Бампер', 'Багажник', 'Брызговик', 'Bentley', 'Bugatti'], desc: 'Марки машин, автопроизводители, детали, механизмы и узлы автомобиля.', officialDieIndex: 2 },
+  { id: 'electronics_brands', name: 'Электроприборы и их торговые марки', shortName: 'Электроприборы', iconPath: './assets/icons/gadjet.svg', iconType: 'zap', examples: ['Блендер', 'Бойлер', 'Бритва', 'Bosch', 'Braun'], desc: 'Бытовая техника, электроника, инструменты, гаджеты и торговые марки.', officialDieIndex: 2 },
+  { id: 'transport_types', name: 'Виды наземного транспорта', shortName: 'Наземный транспорт', iconType: 'truck', examples: ['Бульдозер', 'Баржа', 'Буксир', 'Байк', 'Броневик'], desc: 'Грузовые и легковые авто, спецтехника, автобусы, тракторы и спецмашины.', officialDieIndex: 2 },
+  { id: 'tools_hardware', name: 'Инструменты и строительные материалы', shortName: 'Инструменты и стройка', iconType: 'wrench', examples: ['Болт', 'Бурав', 'Бетон', 'Брус', 'Битум'], desc: 'Ручные и электроинструменты, крепежи, стройматериалы и инвентарь.', officialDieIndex: 2 },
+  { id: 'gadgets_apps', name: 'Гаджеты, смартфоны и приложения', shortName: 'Гаджеты и IT', iconType: 'smartphone', examples: ['Браузер', 'Блютуз', 'Блокнот', 'Блог', 'Биткоин'], desc: 'Цифровые девайсы, умные часы, планшеты, мессенджеры и программы.', officialDieIndex: 2 },
+  { id: 'space_science', name: 'Космос и космическая техника', shortName: 'Космос и астрономия', iconType: 'orbit', examples: ['Барометр', 'Буран', 'Бетельгейзе', 'Бинокль', 'Болид'], desc: 'Ракеты, спутники, телескопы, орбитальные станции и космодромы.', officialDieIndex: 2 },
+  { id: 'air_transport', name: 'Самолёты, вертолёты и авиация', shortName: 'Авиация и полёты', iconType: 'plane', examples: ['Боинг', 'Биплан', 'Бомбардировщик', 'Борт', 'Беспилотник'], desc: 'Пассажирские и военные самолеты, планеры, дирижабли и дроны.', officialDieIndex: 2 },
+  { id: 'sea_vessels', name: 'Корабли, лодки и водный транспорт', shortName: 'Корабли и флот', iconType: 'ship', examples: ['Баржа', 'Буксир', 'Броненосец', 'Бот', 'Батискаф'], desc: 'Пароходы, яхты, катера, танкеры, подводные лодки и лайнеры.', officialDieIndex: 2 },
+  { id: 'rail_transport', name: 'Поезда, метро и железная дорога', shortName: 'Поезда и железная дорога', iconType: 'train', examples: ['Бронепоезд', 'Багажный вагон', 'Блокпост', 'Бригада', 'Буфер'], desc: 'Локомотивы, вагоны, станции метро, трамваи и элементы ж/д путей.', officialDieIndex: 2 },
+  { id: 'computer_hardware', name: 'Компьютеры и комплектующие', shortName: 'Компьютерное железо', iconType: 'cpu', examples: ['Блок питания', 'Байт', 'Блок', 'Блейд-сервер', 'Биос'], desc: 'Процессоры, видеокарты, мониторы, клавиатуры и накопители.', officialDieIndex: 2 },
+  { id: 'software_internet', name: 'Сайты, программы и интернет', shortName: 'Интернет и софт', iconType: 'globe', examples: ['Браузер', 'Блог', 'Бот', 'Бенчмарк', 'Бэкап'], desc: 'Поисковики, соцсети, языки программирования и веб-сервисы.', officialDieIndex: 2 },
+  { id: 'smart_home', name: 'Умный дом и робототехника', shortName: 'Умный дом и роботы', iconType: 'home', examples: ['Беспроводной датчик', 'Биометрия', 'Блок управления', 'База', 'Бот'], desc: 'Датчики, роботы-пылесосы, контроллеры и системы автоматизации.', officialDieIndex: 2 },
+  { id: 'measurement_tools', name: 'Измерительные приборы и датчики', shortName: 'Измерительные приборы', iconType: 'gauge', examples: ['Барометр', 'Буссоль', 'Балансир', 'Безмен', 'Бинокль'], desc: 'Весы, термометры, манометры, линейки, компасы и дальномеры.', officialDieIndex: 2 },
+  { id: 'audio_video_tech', name: 'Аудиотехника и видеокамеры', shortName: 'Аудио и видеотехника', iconType: 'speaker', examples: ['Бумбокс', 'Буфер', 'Бас-колонка', 'Блютуз-колонка', 'Байонет'], desc: 'Наушники, микрофоны, колонки, телевизоры, проекторы и объективы.', officialDieIndex: 2 },
+  { id: 'eco_transport', name: 'Велосипеды, самокаты и экотранспорт', shortName: 'Велосипеды и самокаты', iconType: 'bike', examples: ['Байк', 'BMX', 'Беговел', 'Багажник', 'Бугель'], desc: 'Велосипеды, электросамокаты, гироскутеры, моноколёса и ролики.', officialDieIndex: 2 },
+  { id: 'power_energy', name: 'Энергетика, батареи и аккумуляторы', shortName: 'Энергия и батареи', iconType: 'battery-charging', examples: ['Батарейка', 'Блок питания', 'Биогаз', 'Бесперебойник', 'Бензогенератор'], desc: 'Электростанции, провода, генераторы, аккумуляторы и зарядные устройства.', officialDieIndex: 2 },
+  { id: 'military_tech', name: 'Военная техника и экипировка', shortName: 'Военная техника', iconType: 'shield', examples: ['Бронетранспортёр', 'Бронежилет', 'Базука', 'Блиндаж', 'Берцы'], desc: 'Танки, броневики, радары, шлемы, камуфляж и средства защиты.', officialDieIndex: 2 },
+  { id: 'materials_metals', name: 'Металлы, сплавы и материалы', shortName: 'Металлы и материалы', iconType: 'hammer', examples: ['Бронза', 'Базальт', 'Бериллий', 'Брезент', 'Белила'], desc: 'Сталь, алюминий, медь, пластик, резина, стекло и полимеры.', officialDieIndex: 2 },
+  { id: 'photography_optics', name: 'Фототехника и оптика', shortName: 'Фототехника и оптика', iconType: 'camera', examples: ['Боди', 'Бленда', 'Бинокль', 'Вспышка', 'Байонет'], desc: 'Фотоаппараты, объективы, штативы, микроскопы, линзы и фильтры.', officialDieIndex: 2 },
+  { id: 'future_inventions', name: 'Изобретения и технологии будущего', shortName: 'Технологии будущего', iconType: 'bot', examples: ['Бионика', 'Блокчейн', 'Биопринтер', 'Беспилотник', 'Большой адронный коллайдер'], desc: 'Нейросети, квантовые компьютеры, нанороботы и научные открытия.', officialDieIndex: 2 },
+
+  // КУБИК 3 (20) — Swapped icon for water_bodies as requested!
+  { id: 'animals', name: 'Животные', shortName: 'Животные', iconPath: './assets/icons/dog.svg', iconType: 'dog', examples: ['Белка', 'Барсук', 'Бегемот', 'Бобёр', 'Бурундук'], desc: 'Дикие и домашние звери, млекопитающие, грызуны, хищники.', officialDieIndex: 3 },
+  { id: 'plants', name: 'Растения', shortName: 'Растения и деревья', iconPath: './assets/icons/tree.svg', iconType: 'sprout', examples: ['Берёза', 'Багульник', 'Бегония', 'Бук', 'Барбарис'], desc: 'Деревья, кустарники, полевые и комнатные цветы, травы, мхи, папоротники.', officialDieIndex: 3 },
+  { id: 'water_bodies', name: 'Названия океанов, рек и озёр', shortName: 'Океаны, реки, озёра', iconPath: './assets/icons/sea.svg', iconType: 'waves', examples: ['Байкал', 'Балтика', 'Белое море', 'Березина', 'Баренцево море'], desc: 'Географические водные объекты: океаны, моря, реки, озера, проливы, каналы.', officialDieIndex: 3 },
+  { id: 'birds_sea_life', name: 'Рыбы и подводный мир', shortName: 'Рыбы и подводный мир', iconType: 'fish', examples: ['Бычок', 'Белуга', 'Барракуда', 'Белорыбица', 'Белуха'], desc: 'Морские и речные рыбы, акулы, скаты, киты, кораллы и моллюски.', officialDieIndex: 3 },
+  { id: 'birds_world', name: 'Птицы дикие и домашние', shortName: 'Птицы мира', iconType: 'feather', examples: ['Беркут', 'Баклан', 'Буревестник', 'Бекас', 'Болотный лунь'], desc: 'Хищные птицы, водоплавающие, певчие птицы, совы и домашняя птица.', officialDieIndex: 3 },
+  { id: 'insects_bugs', name: 'Насекомые и паукообразные', shortName: 'Насекомые и жуки', iconType: 'bug', examples: ['Бабочка', 'Богомол', 'Блоха', 'Бражник', 'Божья коровка'], desc: 'Жуки, бабочки, муравьи, пчёлы, паукообразные и стрекозы.', officialDieIndex: 3 },
+  { id: 'nature_landscapes', name: 'Горы, пещеры и природные зоны', shortName: 'Горы и пещеры', iconType: 'mountain', examples: ['Белуха', 'Бархан', 'Болото', 'Байкальский хребет', 'Бештау'], desc: 'Вершины гор, вулканы, ущелья, каньоны, пещеры и скалы.', officialDieIndex: 3 },
+  { id: 'forest_trees', name: 'Деревья и кустарники', shortName: 'Лес и деревья', iconType: 'trees', examples: ['Берёза', 'Бук', 'Боярышник', 'Брусничник', 'Бамбук'], desc: 'Хвойные и лиственные деревья, лесная чаща, рощи и кустарники.', officialDieIndex: 3 },
+  { id: 'flowers_flora', name: 'Цветы и комнатные растения', shortName: 'Цветы и флора', iconType: 'flower-2', examples: ['Бегония', 'Бархатцы', 'Белладонна', 'Бессмертник', 'Бальзамин'], desc: 'Садовые и полевые цветы, букеты, лечебные травы и комнатные цветы.', officialDieIndex: 3 },
+  { id: 'weather_phenomena', name: 'Погода, осадки и климат', shortName: 'Погода и осадки', iconType: 'cloud-rain', examples: ['Буран', 'Бриз', 'Буря', 'Бора', 'Белые ночи'], desc: 'Дождь, снег, туман, ветер, гроза, радуга, мороз и оттепель.', officialDieIndex: 3 },
+  { id: 'natural_disasters', name: 'Стихийные бедствия и катаклизмы', shortName: 'Стихийные явления', iconType: 'tornado', examples: ['Буран', 'Буря', 'Блекаут', 'Бора', 'Большая волна'], desc: 'Землетрясения, цунами, ураганы, извержения вулканов и лавины.', officialDieIndex: 3 },
+  { id: 'mushrooms_moss', name: 'Грибы, мхи и лишайники', shortName: 'Грибы и мхи', iconType: 'cloud', examples: ['Белый гриб', 'Боровик', 'Бледная поганка', 'Бычок', 'Баран-гриб'], desc: 'Съедобные и ядовитые грибы, мох, ягель и споровые растения.', officialDieIndex: 3 },
+  { id: 'reptiles_amphibians', name: 'Змеи, ящерицы и земноводные', shortName: 'Рептилии и амфибии', iconType: 'paw-print', examples: ['Боа', 'Бумсланг', 'Бычья лягушка', 'Болотная черепаха', 'Броненосная ящерица'], desc: 'Крокодилы, змеи, ящерицы, хамелеоны, черепахи, жабы и тритоны.', officialDieIndex: 3 },
+  { id: 'nature_zones', name: 'Природные зоны (тайга, пустыня, тундра)', shortName: 'Природные зоны', iconType: 'sun', examples: ['Болото', 'Бор', 'Байрак', 'Берег', 'Барханная пустыня'], desc: 'Степи, саванны, джунгли, тундра, лесостепи и арктические льды.', officialDieIndex: 3 },
+  { id: 'islands_peninsulas', name: 'Острова, мысы и полуострова', shortName: 'Острова и мысы', iconType: 'compass', examples: ['Борнео', 'Бали', 'Бермуды', 'Балканский полуостров', 'Бретань'], desc: 'Архипелаги, атоллы, косы, мысы, рифы и отдалённые острова.', officialDieIndex: 3 },
+  { id: 'minerals_gems', name: 'Минералы, камни и самоцветы', shortName: 'Камни и минералы', iconType: 'gem', examples: ['Бирюза', 'Берилл', 'Базальт', 'Бриллиант', 'Белемнит'], desc: 'Драгоценные камни, руды, граниты, мрамор, самоцветы и кварц.', officialDieIndex: 3 },
+  { id: 'fossils_prehistoric', name: 'Динозавры и древние животные', shortName: 'Динозавры и ископаемые', iconType: 'bone', examples: ['Бронтозавр', 'Брахиозавр', 'Барионикс', 'Белемнит', 'Большерогий олень'], desc: 'Ископаемые ящеры, мамонты, трилобиты, саблезубые тигры и окаменелости.', officialDieIndex: 3 },
+  { id: 'pets_domestic', name: 'Домашние питомцы и породы', shortName: 'Питомцы и породы', iconType: 'heart', examples: ['Бульдог', 'Болонка', 'Бигль', 'Британская кошка', 'Бенгальская кошка'], desc: 'Породы собак, кошек, попугаи, хомяки, кролики и аквариумные рыбки.', officialDieIndex: 3 },
+  { id: 'waterfalls_geysers', name: 'Водопады, гейзеры и родники', shortName: 'Водопады и родники', iconType: 'droplets', examples: ['Байкальский родник', 'Боржоми источник', 'Бурхан', 'Быстрый водопад', 'Богатый источник'], desc: 'Горные ручьи, термальные источники, водопады, ключи и заводи.', officialDieIndex: 3 },
+  { id: 'constellations_stars', name: 'Звёзды, созвездия и ночное небо', shortName: 'Звёзды и созвездия', iconType: 'moon', examples: ['Бетельгейзе', 'Большая Медведица', 'Большой Пёс', 'Беллатрикс', 'Близнецы'], desc: 'Созвездия Зодиака, яркие звёзды, туманности, кометы и лунные фазы.', officialDieIndex: 3 },
+
+  // КУБИК 4 (20)
+  { id: 'cities', name: 'Города', shortName: 'Города', iconPath: './assets/icons/city.svg', iconType: 'building', examples: ['Берлин', 'Барселона', 'Белгород', 'Бостон', 'Братислава'], desc: 'Города любых стран мира: столицы, миллионники, исторические и малые города.', officialDieIndex: 4 },
+  { id: 'countries', name: 'Страны', shortName: 'Страны', iconPath: './assets/icons/contry.svg', iconType: 'globe', examples: ['Бразилия', 'Бельгия', 'Болгария', 'Беларусь', 'Боливия'], desc: 'Современные и исторические признанные государства всех континентов.', officialDieIndex: 4 },
+  { id: 'professions', name: 'Профессии', shortName: 'Профессии', iconPath: './assets/icons/job.svg', iconType: 'briefcase', examples: ['Бухгалтер', 'Библиотекарь', 'Бармен', 'Балерина', 'Биолог'], desc: 'Специальности, должности, занятия, ремесла и служебные звания.', officialDieIndex: 4 },
+  { id: 'landmarks_places', name: 'Достопримечательности и здания', shortName: 'Достопримечательности', iconType: 'landmark', examples: ['Биг-Бен', 'Бранденбургские ворота', 'Башня', 'Библиотека', 'Базилика'], desc: 'Памятники, замки, дворцы, соборы, башни, монументы и кремли.', officialDieIndex: 4 },
+  { id: 'school_sciences', name: 'Школьные предметы и науки', shortName: 'Науки и предметы', iconType: 'graduation-cap', examples: ['Биология', 'Ботаника', 'Биохимия', 'Биофизика', 'Богословие'], desc: 'Дисциплины, разделы науки, школьные и университетские предметы.', officialDieIndex: 4 },
+  { id: 'nations_peoples', name: 'Народы, национальности и жители', shortName: 'Народы и жители', iconType: 'users', examples: ['Белорусы', 'Болгары', 'Британцы', 'Башкиры', 'Бургундцы'], desc: 'Народы мира, этносы, жители регионов и исторических государств.', officialDieIndex: 4 },
+  { id: 'historical_eras', name: 'Исторические эпохи и события', shortName: 'История и эпохи', iconType: 'hourglass', examples: ['Бронзовый век', 'Бородинская битва', 'Буржуазная революция', 'Битва за Москву', 'Брестский мир'], desc: 'Войны, революции, мирные договоры, исторические периоды и века.', officialDieIndex: 4 },
+  { id: 'currencies_money', name: 'Валюты, деньги и финансы', shortName: 'Деньги и валюты', iconType: 'coins', examples: ['Бат', 'Боливар', 'Биткоин', 'Банкнота', 'Бюджет'], desc: 'Мировые валюты, монеты, банковские термины, кредиты и ценные бумаги.', officialDieIndex: 4 },
+  { id: 'city_places', name: 'Места и объекты в городе', shortName: 'Объекты в городе', iconType: 'map-pin', examples: ['Бульвар', 'Больница', 'Библиотека', 'Банк', 'Бассейн'], desc: 'Улицы, площади, вокзалы, парки, набережные, мосты и скверы.', officialDieIndex: 4 },
+  { id: 'law_government', name: 'Государство, законы и право', shortName: 'Законы и право', iconType: 'scale', examples: ['Бюллетень', 'Билль', 'Безопасность', 'Банкротство', 'Беженцы'], desc: 'Конституция, суды, выборы, парламенты, кодексы и права граждан.', officialDieIndex: 4 },
+  { id: 'languages_scripts', name: 'Языки мира и письменность', shortName: 'Языки и алфавиты', iconType: 'languages', examples: ['Баскский', 'Болгарский', 'Башкирский', 'Бенгальский', 'Белорусский'], desc: 'Языки, диалекты, алфавиты, иероглифы, руны и правила грамматики.', officialDieIndex: 4 },
+  { id: 'famous_people', name: 'Великие учёные и лидеры', shortName: 'Великие личности', iconType: 'user-check', examples: ['Бор', 'Беринг', 'Бехтерев', 'Бонапарт', 'Бисмарк'], desc: 'Исторические деятели, полководцы, изобретатели, нобелевские лауреаты.', officialDieIndex: 4 },
+  { id: 'medical_health', name: 'Медицина, здоровье и анатомия', shortName: 'Медицина и здоровье', iconType: 'stethoscope', examples: ['Бинт', 'Бронхит', 'Бактерия', 'Больница', 'Бицепс'], desc: 'Органы человека, лекарства, диагнозы, медицинские приборы и врачи.', officialDieIndex: 4 },
+  { id: 'space_geography', name: 'Столицы и мегаполисы мира', shortName: 'Столицы мира', iconType: 'globe', examples: ['Бангкок', 'Бразилиа', 'Будапешт', 'Бухарест', 'Богота'], desc: 'Главные политические и культурные центры всех континентов.', officialDieIndex: 4 },
+  { id: 'sea_ports_canals', name: 'Морские порты, каналы и маяки', shortName: 'Порты и каналы', iconType: 'anchor', examples: ['Босфор', 'Беломорканал', 'Балтийск', 'Бейрут порт', 'Бремен'], desc: 'Судоходные каналы, гавани, проливы, верфи и причалы.', officialDieIndex: 4 },
+  { id: 'museums_theatres', name: 'Музеи, театры и галереи', shortName: 'Музеи и театры', iconType: 'library', examples: ['Большой театр', 'Британский музей', 'Биеннале', 'Бахрушинский музей', 'Бельведер'], desc: 'Культурные учреждения, оперные театры, филармонии и галереи.', officialDieIndex: 4 },
+  { id: 'university_faculties', name: 'Университеты и факультеты', shortName: 'ВУЗы и образование', iconType: 'book-marked', examples: ['Бакалавриат', 'Биофак', 'Библиотечное дело', 'Бюджетное место', 'Бизнес-школа'], desc: 'Академии, институты, студенческие термины, ученые степени и сессии.', officialDieIndex: 4 },
+  { id: 'traditions_cultures', name: 'Обычаи, ритуалы и культура народов', shortName: 'Культура и обычаи', iconType: 'smile', examples: ['Бракосочетание', 'Благословение', 'Банька', 'Быт', 'Братство'], desc: 'Свадебные, народные и семейные обычаи, фольклор и этикет.', officialDieIndex: 4 },
+  { id: 'continents_regions', name: 'Регионы мира, штаты и провинции', shortName: 'Регионы и провинции', iconType: 'map', examples: ['Бавария', 'Бургундия', 'Бретань', 'Британская Колумбия', 'Башкортостан'], desc: 'Области, штаты, земли, воеводства, кантоны и исторические области.', officialDieIndex: 4 },
+  { id: 'social_roles', name: 'Семейные и социальные роли', shortName: 'Семья и общество', iconType: 'heart-handshake', examples: ['Бабушка', 'Брат', 'Босс', 'Бригадир', 'Баловник'], desc: 'Родственники, члены семьи, друзья, коллеги и социальный статус.', officialDieIndex: 4 },
+
+  // КУБИК 5 (20) — Swapped icon for music_instruments_artists as requested!
+  { id: 'toys_games', name: 'Игрушки и названия игр', shortName: 'Игрушки и игры', iconPath: './assets/icons/toy.svg', iconType: 'gamepad', examples: ['Бадминтон', 'Барби', 'Бакуган', 'Бильярд', 'Баскетбол'], desc: 'Настольные, видео-, уличные игры, конструкторы, куклы, спортивные игры.', officialDieIndex: 5 },
+  { id: 'sports', name: 'Виды спорта', shortName: 'Виды спорта', iconPath: './assets/icons/sport.svg', iconType: 'trophy', examples: ['Биатлон', 'Бокс', 'Баскетбол', 'Бадминтон', 'Бобслей'], desc: 'Олимпийские, игровые, индивидуальные и командные спортивные дисциплины.', officialDieIndex: 5 },
+  { id: 'clothes_designers', name: 'Предметы одежды, имена дизайнеров и марки одежды', shortName: 'Одежда и бренды', iconPath: './assets/icons/dress.svg', iconType: 'shirt', examples: ['Брюки', 'Блузка', 'Балаклава', 'Ботинки', 'Balenciaga'], desc: 'Предметы гардероба, обувь, аксессуары, дизайнеры, модельеры и бренды.', officialDieIndex: 5 },
+  { id: 'accessories_items', name: 'Аксессуары, украшения и часы', shortName: 'Аксессуары и стиль', iconType: 'watch', examples: ['Браслет', 'Брошь', 'Берет', 'Бандана', 'Бабочка'], desc: 'Ювелирные изделия, сумки, часы, очки, пояса, шапки, украшения.', officialDieIndex: 5 },
+  { id: 'music_instruments_artists', name: 'Музыкальные инструменты, музыканты, группы, названия песен', shortName: 'Музыка и группы', iconPath: './assets/icons/music.svg', iconType: 'music', examples: ['Балалайка', 'Баян', 'Бас-гитара', 'Би-2', 'Баста'], desc: 'Инструменты, исполнители, вокалисты, композиторы, ансамбли и хиты.', officialDieIndex: 5 },
+  { id: 'hobbies_crafts', name: 'Хобби, ремёсла и творчество', shortName: 'Хобби и ремёсла', iconType: 'palette', examples: ['Батик', 'Бисероплетение', 'Боулинг', 'Балет', 'Бодибилдинг'], desc: 'Творческие увлечения, коллекционирование, рукоделие и досуг.', officialDieIndex: 5 },
+  { id: 'board_card_games', name: 'Настольные и карточные игры', shortName: 'Настольные игры', iconType: 'dices', examples: ['Бридж', 'Белот', 'Блэкджек', 'Бинго', 'Башня (Дженга)'], desc: 'Стратегии, шашки, шахматы, карточные игры, пасьянсы и фишки.', officialDieIndex: 5 },
+  { id: 'winter_sports', name: 'Зимние виды спорта', shortName: 'Зимний спорт', iconType: 'snowflake', examples: ['Биатлон', 'Бобслей', 'Бег на коньках', 'Бугель', 'Банди'], desc: 'Лыжи, сноуборд, фигурное катание, хоккей, санный спорт и коньки.', officialDieIndex: 5 },
+  { id: 'water_sports', name: 'Водный спорт и плавание', shortName: 'Водный спорт', iconType: 'waves', examples: ['Баттерфляй', 'Брасс', 'Байдарки', 'Бодибординг', 'Буер'], desc: 'Плавание, серфинг, дайвинг, водное поло, гребля и парусный спорт.', officialDieIndex: 5 },
+  { id: 'footwear_shoes', name: 'Обувь и её разновидности', shortName: 'Обувь', iconType: 'footprints', examples: ['Ботинки', 'Босоножки', 'Ботфорты', 'Балетки', 'Берцы'], desc: 'Кроссовки, сапоги, туфли, кеды, сандалии, сланцы и мокасины.', officialDieIndex: 5 },
+  { id: 'fabrics_materials', name: 'Ткани, текстиль и швейное дело', shortName: 'Ткани и текстиль', iconType: 'scissors', examples: ['Бархат', 'Батист', 'Бязь', 'Букле', 'Бостон'], desc: 'Шёлк, хлопок, шерсть, кружево, нитки, пуговицы и лекала.', officialDieIndex: 5 },
+  { id: 'sports_equipment', name: 'Спортинвентарь и снаряжение', shortName: 'Спортинвентарь', iconType: 'target', examples: ['Брусья', 'Батут', 'Бревно', 'Бита', 'Бумеранг'], desc: 'Мячи, ракетки, гантели, штанги, турники, маты и сетки.', officialDieIndex: 5 },
+  { id: 'dance_styles', name: 'Танцы и хореография', shortName: 'Танцы и балет', iconType: 'music-2', examples: ['Балет', 'Бачата', 'Болеро', 'Брейк-данс', 'Буги-вуги'], desc: 'Бальные танцы, современные направления, народные пляски и танго.', officialDieIndex: 5 },
+  { id: 'jewelry_precious', name: 'Ювелирные украшения', shortName: 'Украшения и ювелирка', iconType: 'gem', examples: ['Браслет', 'Брошь', 'Бриллиант', 'Бусы', 'Брелок'], desc: 'Кольца, серьги, кулоны, колье, диадемы, цепочки и перстни.', officialDieIndex: 5 },
+  { id: 'headwear_hats', name: 'Головные уборы и причёски', shortName: 'Головные уборы', iconType: 'crown', examples: ['Берет', 'Бандана', 'Бескозырка', 'Бомбер-кепка', 'Балаклава'], desc: 'Шляпы, кепки, панамы, тюбетейки, короны и стильные шапки.', officialDieIndex: 5 },
+  { id: 'bag_luggage', name: 'Сумки, рюкзаки и багаж', shortName: 'Сумки и багаж', iconType: 'briefcase', examples: ['Барсетка', 'Баул', 'Бэг', 'Багаж', 'Бьюти-кейс'], desc: 'Портфели, чемоданы, клатчи, спортивные сумки и саквояжи.', officialDieIndex: 5 },
+  { id: 'team_sports', name: 'Командные спортивные игры', shortName: 'Командные игры', iconType: 'trophy', examples: ['Баскетбол', 'Бейсбол', 'Бадминтон', 'Бенди', 'Бочче'], desc: 'Футбол, волейбол, регби, хоккей, поло и крикет.', officialDieIndex: 5 },
+  { id: 'extreme_sports', name: 'Экстремальный спорт и туризм', shortName: 'Экстрим и приключения', iconType: 'zap', examples: ['Бейсджампинг', 'Байкерство', 'Боулдеринг', 'Бугель', 'Банджи-джампинг'], desc: 'Парашюты, рафтинг, альпинизм, паркур, скейтборд и вейкборд.', officialDieIndex: 5 },
+  { id: 'outdoor_activities', name: 'Кемпинг, туризм и рыбалка', shortName: 'Кемпинг и рыбалка', iconType: 'tent', examples: ['Блесна', 'Байдарка', 'Бивак', 'Бинокль', 'Бочка для костра'], desc: 'Палатки, удочки, костры, спальники, компасы и походная романтика.', officialDieIndex: 5 },
+  { id: 'fitness_gym', name: 'Фитнес, тренировки и гимнастика', shortName: 'Фитнес и тренировки', iconType: 'activity', examples: ['Бёрпи', 'Бодибилдинг', 'Брусья', 'Бодифлекс', 'Балансир'], desc: 'Упражнения, тренажёры, растяжка, кардио, йога и пилатес.', officialDieIndex: 5 },
+
+  // КУБИК 6 (20)
+  { id: 'movies_tv_actors', name: 'Названия фильмов и телепередач, имена актёров и телеведущих', shortName: 'Кино и актёры', iconPath: './assets/icons/cinema.svg', iconType: 'clapperboard', examples: ['Брат', 'Бумер', 'Бэтмен', 'Безруков', 'Бодров'], desc: 'Фильмы, сериалы, ток-шоу, мультфильмы, актёры, актрисы и телеведущие.', officialDieIndex: 6 },
+  { id: 'books_authors', name: 'Названия книг и имена авторов', shortName: 'Книги и авторы', iconPath: './assets/icons/book.svg', iconType: 'book', examples: ['Булгаков', 'Блок', 'Бунин', 'Белая гвардия', 'Бесы'], desc: 'Литературные произведения, повести, романы, поэмы, писатели и поэты.', officialDieIndex: 6 },
+  { id: 'fairytales_heroes', name: 'Сказочные, былинные и мифические герои', shortName: 'Сказочные герои', iconType: 'wand-2', examples: ['Буратино', 'Баба-Яга', 'Бармалей', 'Белоснежка', 'Балда'], desc: 'Герои сказок, былин, легенд, мифологии, боги и фольклорные существа.', officialDieIndex: 6 },
+  { id: 'cartoons_series', name: 'Мультфильмы и анимация', shortName: 'Мультфильмы', iconType: 'film', examples: ['Бэмби', 'Босс-молокосос', 'Бэтмен', 'Балу', 'Болек'], desc: 'Полнометражные мультфильмы, мультсериалы, герои Союзмультфильма и Disney.', officialDieIndex: 6 },
+  { id: 'video_games_heroes', name: 'Компьютерные игры и персонажи', shortName: 'Видеоигры и герои', iconType: 'gamepad', examples: ['Браво Старс', 'Баузер', 'Биошок', 'Бладборн', 'Байонетта'], desc: 'Видеоигры, киберспортивные дисциплины, культовые персонажи игр.', officialDieIndex: 6 },
+  { id: 'celebrations_customs', name: 'Праздники, традиции и события', shortName: 'Праздники и события', iconType: 'party-popper', examples: ['Бал', 'Банкет', 'Благовещение', 'Бракосочетание', 'Биеннале'], desc: 'Календарные, народные, государственные праздники, обряды и фестивали.', officialDieIndex: 6 },
+  { id: 'superheroes_comics', name: 'Супергерои, комиксы и злодеи', shortName: 'Супергерои и комиксы', iconType: 'shield-alert', examples: ['Бэтмен', 'Блэк Пантера', 'Бэйн', 'Блейд', 'Бруно Буччеллати'], desc: 'Персонажи Marvel, DC, манги, суперспособности и графические романы.', officialDieIndex: 6 },
+  { id: 'detectives_mysteries', name: 'Детективы, тайны и расследования', shortName: 'Детективы и тайны', iconType: 'search', examples: ['Бейкер-стрит', 'Бонд', 'Борн', 'Брюс Уэйн', 'Бельведерский призрак'], desc: 'Следователи, шпионы, тайные ордены, расследования и загадки.', officialDieIndex: 6 },
+  { id: 'music_genres_bands', name: 'Музыкальные жанры и рок-группы', shortName: 'Жанры и группы', iconType: 'disc', examples: ['Блюз', 'Бардовская песня', 'Би-2', 'Битлз', 'Баста'], desc: 'Рок, джаз, поп, рэп, шансон, классическая музыка и знаменитые группы.', officialDieIndex: 6 },
+  { id: 'theatre_plays', name: 'Театральные пьесы, оперы и балеты', shortName: 'Театр и пьесы', iconType: 'drama', examples: ['Бесприданница', 'Борис Годунов', 'Баядерка', 'Балаганчик', 'Бег'], desc: 'Спектакли, драмы, водевили, декорации, амплуа и закулисье.', officialDieIndex: 6 },
+  { id: 'art_styles_artists', name: 'Художники, картины и стили живописи', shortName: 'Живопись и художники', iconType: 'brush', examples: ['Брюллов', 'Боттичелли', 'Бакст', 'Барокко', 'Баталистика'], desc: 'Портреты, пейзажи, импрессионизм, авангард, скульптура и шедевры.', officialDieIndex: 6 },
+  { id: 'folklore_legends', name: 'Мифы, былины и сказания', shortName: 'Мифы и легенды', iconType: 'flame-kindling', examples: ['Былина', 'Бастет', 'Брахма', 'Бальдр', 'Берсерк'], desc: 'Мифы Древней Греции, Скандинавии, славянский эпос и сказания.', officialDieIndex: 6 },
+  { id: 'tv_shows_programs', name: 'Телешоу, передачи и сериалы', shortName: 'Телешоу и передачи', iconType: 'tv', examples: ['Бригада', 'Битва экстрасенсов', 'Большая стирка', 'Блеф-клуб', 'Белая студия'], desc: 'Реалити-шоу, викторины, сериалы, утренние передачи и ток-шоу.', officialDieIndex: 6 },
+  { id: 'sci_fi_fantasy', name: 'Фантастика, фэнтези и миры', shortName: 'Фантастика и фэнтези', iconType: 'rocket', examples: ['Бильбо', 'Блейд Раннер', 'Бегущий по лезвию', 'Белый маг', 'Белый ходок'], desc: 'Звездные войны, эльфы, драконы, роботы, путешествия во времени и магия.', officialDieIndex: 6 },
+  { id: 'poetry_poems', name: 'Стихи, поэмы и великие поэты', shortName: 'Поэзия и поэты', iconType: 'scroll', examples: ['Блок', 'Бродский', 'Брюсов', 'Байрон', 'Белые березы'], desc: 'Строфы, рифмы, баллады, сонеты, классики поэзии и серебряный век.', officialDieIndex: 6 },
+  { id: 'circus_magic', name: 'Цирк, фокусы и иллюзии', shortName: 'Цирк и иллюзии', iconType: 'smile-plus', examples: ['Белый клоун', 'Булава', 'Батут', 'Бенефис', 'Баланс'], desc: 'Акробаты, жонглеры, фокусники, клоуны, дрессировщики и арена.', officialDieIndex: 6 },
+  { id: 'cinema_professions', name: 'Кинематограф и съёмочная площадка', shortName: 'Профессии кино', iconType: 'video', examples: ['Блокбастер', 'Бутафор', 'Боди-дублёр', 'Бэкстейдж', 'Байопик'], desc: 'Режиссура, спецэффекты, каскадёры, грим, сценарии и съёмки кино.', officialDieIndex: 6 },
+  { id: 'carnivals_festivals', name: 'Карнавалы, фестивали и ярмарки', shortName: 'Фестивали и карнавал', iconType: 'bell', examples: ['Бразильский карнавал', 'Биеннале', 'Базар', 'Бал-маскарад', 'Бумажное шоу'], desc: 'Маскарады, уличные шествия, музыкальные опен-эйры и праздничные парады.', officialDieIndex: 6 },
+  { id: 'board_rpg_quests', name: 'Квесты, приключения и ролевые игры', shortName: 'Квесты и приключения', iconType: 'swords', examples: ['Босс', 'Броня', 'Бард', 'Берсерк', 'Булава'], desc: 'D&D, настольные приключения, эскейп-румы, герои и подземелья.', officialDieIndex: 6 },
+  { id: 'comedy_humor', name: 'Комедии, юмор и сатира', shortName: 'Юмор и комедия', iconType: 'laugh', examples: ['Байка', 'Буффонада', 'Бриллиантовая рука', 'Бенни Хилл', 'Балаган'], desc: 'Стендап, скетчи, анекдоты, пародии, сатира и смешные передачи.', officialDieIndex: 6 }
+];
+
+const CATEGORIES = [
+  ...CLASSIC_CATEGORIES_RU.map(c => ({ ...c, tags: CLASSIC_CATEGORY_TAGS[c.id] || [] })),
+  ...EXTRA_CATEGORIES_RU
+];
+
+const CATEGORIES_MAP = new Map(CATEGORIES.map(c => [c.id, c]));
+
+// Expanded 32-sided dice partitions (192 categories total)
+const OFFICIAL_DICE_SIDES = {};
+[1, 2, 3, 4, 5, 6].forEach(dieNum => {
+  OFFICIAL_DICE_SIDES[dieNum] = CATEGORIES.filter(c => c.officialDieIndex === dieNum).map(c => c.id);
+});
+
+const LETTER_TILES = [
+  { id: 'tile_a', letters: ['А'], displayLabel: 'А', isComposite: false },
+  { id: 'tile_b', letters: ['Б'], displayLabel: 'Б', isComposite: false },
+  { id: 'tile_v', letters: ['В'], displayLabel: 'В', isComposite: false },
+  { id: 'tile_g', letters: ['Г'], displayLabel: 'Г', isComposite: false },
+  { id: 'tile_d', letters: ['Д'], displayLabel: 'Д', isComposite: false },
+  { id: 'tile_e_yo_zh', letters: ['Е', 'Ё', 'Ж'], displayLabel: 'Е, Ё, Ж', isComposite: true },
+  { id: 'tile_z', letters: ['З'], displayLabel: 'З', isComposite: false },
+  { id: 'tile_i_y', letters: ['И', 'Й'], displayLabel: 'И, Й', isComposite: true },
+  { id: 'tile_k', letters: ['К'], displayLabel: 'К', isComposite: false },
+  { id: 'tile_l', letters: ['Л'], displayLabel: 'Л', isComposite: false },
+  { id: 'tile_m', letters: ['М'], displayLabel: 'М', isComposite: false },
+  { id: 'tile_n', letters: ['Н'], displayLabel: 'Н', isComposite: false },
+  { id: 'tile_o', letters: ['О'], displayLabel: 'О', isComposite: false },
+  { id: 'tile_p', letters: ['П'], displayLabel: 'П', isComposite: false },
+  { id: 'tile_r', letters: ['Р'], displayLabel: 'Р', isComposite: false },
+  { id: 'tile_s', letters: ['С'], displayLabel: 'С', isComposite: false },
+  { id: 'tile_t', letters: ['Т'], displayLabel: 'Т', isComposite: false },
+  { id: 'tile_u', letters: ['У'], displayLabel: 'У', isComposite: false },
+  { id: 'tile_f_kh', letters: ['Ф', 'Х'], displayLabel: 'Ф, Х', isComposite: true },
+  { id: 'tile_ts_ch_sh_shch', letters: ['Ц', 'Ч', 'Ш', 'Щ'], displayLabel: 'Ц, Ч, Ш, Щ', isComposite: true },
+  { id: 'tile_e_yu_ya', letters: ['Э', 'Ю', 'Я'], displayLabel: 'Э, Ю, Я', isComposite: true }
+];
+
+const AVAILABLE_AVATARS = ['🐱', '🦊', '🐼', '🦁', '🐻', '🐰', '🐸', '🦉', '🐯', '🐧', '🦄', '🐨', '🐙', '🐺', '🦝'];
+const AVAILABLE_COLORS = ['#0d9488', '#ea580c', '#7c3aed', '#0284c7', '#e11d48', '#16a34a', '#d97706', '#4f46e5'];
+
+// =============================================================================
+// 4. OFFLINE SOUND & HAPTIC VIBRATION ENGINE (Web Audio API)
+// =============================================================================
+
+class SoundEngine {
+  constructor() {
+    this.ctx = null;
+    this.isMuted = false;
+    this.isVibrationEnabled = true;
+  }
+
+  init() {
+    if (!this.ctx && typeof window !== 'undefined') {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (AudioCtx) this.ctx = new AudioCtx();
+    }
+    if (this.ctx && this.ctx.state === 'suspended') {
+      this.ctx.resume().catch(() => {});
+    }
+  }
+
+  vibrate(pattern) {
+    if (!this.isVibrationEnabled || typeof window === 'undefined') return;
+    if ('vibrate' in navigator) {
+      try {
+        navigator.vibrate(pattern);
+      } catch (e) {}
+    }
+  }
+
+  playClick() {
+    this.vibrate(15);
+    if (this.isMuted) return;
+    this.init();
+    if (!this.ctx) return;
+    try {
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(520, now);
+      osc.frequency.exponentialRampToValueAtTime(320, now + 0.03);
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.08, now + 0.002);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.035);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.04);
+    } catch (e) {}
+  }
+
+  playDiceRoll() {
+    this.vibrate([30, 25, 35, 30, 45, 35, 60]);
+    if (this.isMuted) return;
+    this.init();
+    if (!this.ctx) return;
+    try {
+      const now = this.ctx.currentTime;
+      const count = 8;
+      for (let i = 0; i < count; i++) {
+        const delay = Math.pow(i / count, 1.35) * 0.46;
+        const t = now + delay;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        const filter = this.ctx.createBiquadFilter();
+
+        filter.type = 'bandpass';
+        filter.frequency.setValueAtTime(360 + Math.random() * 380, t);
+        filter.Q.setValueAtTime(6, t);
+
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(150 + Math.random() * 160, t);
+        osc.frequency.exponentialRampToValueAtTime(60, t + 0.045);
+
+        gain.gain.setValueAtTime(0.001, t);
+        gain.gain.linearRampToValueAtTime(0.2, t + 0.003);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.05);
+
+        osc.connect(filter);
+        filter.connect(gain);
+        gain.connect(this.ctx.destination);
+
+        osc.start(t);
+        osc.stop(t + 0.06);
+      }
+    } catch (e) {}
+  }
+
+  playPickDie() {
+    this.vibrate(25);
+    if (this.isMuted) return;
+    this.init();
+    if (!this.ctx) return;
+    try {
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(440, now);
+      osc.frequency.exponentialRampToValueAtTime(880, now + 0.06);
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.15, now + 0.005);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.08);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.09);
+    } catch (e) {}
+  }
+
+  playUnpickDie() {
+    this.vibrate(20);
+    if (this.isMuted) return;
+    this.init();
+    if (!this.ctx) return;
+    try {
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(660, now);
+      osc.frequency.exponentialRampToValueAtTime(330, now + 0.05);
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.12, now + 0.005);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.07);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.08);
+    } catch (e) {}
+  }
+
+  playTick(isUrgent = false) {
+    if (isUrgent) this.vibrate(20);
+    if (this.isMuted) return;
+    this.init();
+    if (!this.ctx) return;
+    try {
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = isUrgent ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(isUrgent ? 880 : 660, now);
+      osc.frequency.exponentialRampToValueAtTime(isUrgent ? 440 : 330, now + 0.03);
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(isUrgent ? 0.22 : 0.07, now + 0.003);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.04);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.05);
+    } catch (e) {}
+  }
+
+  playTimeUpGong() {
+    this.vibrate([150, 60, 150, 60, 260]);
+    if (this.isMuted) return;
+    this.init();
+    if (!this.ctx) return;
+    try {
+      const now = this.ctx.currentTime;
+      [320, 480, 640, 960].forEach((freq, idx) => {
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, now);
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.linearRampToValueAtTime(0.24 / (idx + 1), now + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + 1.8);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 1.9);
+      });
+    } catch (e) {}
+  }
+
+  playGemChime() {
+    this.vibrate([40, 25, 60]);
+    if (this.isMuted) return;
+    this.init();
+    if (!this.ctx) return;
+    try {
+      const now = this.ctx.currentTime;
+      [587.33, 880, 1174.66].forEach((freq, idx) => {
+        const t = now + idx * 0.07;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, t);
+        gain.gain.setValueAtTime(0.001, t);
+        gain.gain.linearRampToValueAtTime(0.18, t + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.35);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(t);
+        osc.stop(t + 0.4);
+      });
+    } catch (e) {}
+  }
+
+  playVictory() {
+    this.vibrate([100, 50, 100, 50, 150, 70, 320]);
+    if (this.isMuted) return;
+    this.init();
+    if (!this.ctx) return;
+    try {
+      const now = this.ctx.currentTime;
+      const notes = [523.25, 659.25, 783.99, 1046.5];
+      let offset = 0;
+      notes.forEach((freq) => {
+        const t = now + offset;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(freq, t);
+        gain.gain.setValueAtTime(0.001, t);
+        gain.gain.linearRampToValueAtTime(0.24, t + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.32);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(t);
+        osc.stop(t + 0.35);
+        offset += 0.14;
+      });
+    } catch (e) {}
+  }
+}
+
+const sounds = new SoundEngine();
+
+// =============================================================================
+// 5. SCREEN WAKE LOCK ENGINE
+// =============================================================================
+
+class WakeLockManager {
+  constructor() {
+    this.sentinel = null;
+    if (typeof window !== 'undefined') {
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') this.request();
+      });
+    }
+  }
+
+  async request() {
+    if (typeof navigator === 'undefined' || !('wakeLock' in navigator)) return;
+    try {
+      if (this.sentinel && !this.sentinel.released) return;
+      this.sentinel = await navigator.wakeLock.request('screen');
+      this.sentinel.addEventListener('release', () => { this.sentinel = null; });
+    } catch (e) {
+      this.sentinel = null;
+    }
+  }
+}
+const wakeLock = new WakeLockManager();
+
+// =============================================================================
+// 6. GAME STATE & ROSTER (ISOLATED LOCAL STORAGE)
+// =============================================================================
+
+function shuffle(array) {
+  const arr = [...array];
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+function createDefaultDice() {
+  return [1, 2, 3, 4, 5, 6].map((dieNum) => {
+    const sides = OFFICIAL_DICE_SIDES[dieNum] || ['cook_dishes', 'fruits_veggies'];
+    const randomSide = sides[Math.floor(Math.random() * sides.length)];
+    return {
+      id: dieNum,
+      categoryId: randomSide,
+      assignedPlayerId: null,
+      availableCategoryIds: sides
+    };
+  });
+}
+
+function getDefaultPlayerName(idx) {
+  return str().defaultPlayerName(idx);
+}
+
+function isPlaceholderPlayerName(name) {
+  return /^(?:Игрок|Player)(?:\s+\d+)?$/i.test((name || '').trim());
+}
+
+function syncPlaceholderPlayerNames(targetLang) {
+  const prefix = targetLang === 'en' ? 'Player' : 'Игрок';
+  gameState.players.forEach((p, idx) => {
+    const trimmed = (p.name || '').trim();
+    const match = trimmed.match(/^(?:Игрок|Player)(?:\s+(\d+))?$/i);
+    if (match) {
+      p.name = `${prefix} ${match[1] || idx + 1}`;
+    }
+  });
+}
+
+function getLetterDeckTemplate(lang = currentLang) {
+  return lang === 'en' ? LETTER_TILES_EN : LETTER_TILES;
+}
+
+function mapTileToLang(tile, targetLang = currentLang) {
+  if (!tile) return null;
+  let idx = LETTER_TILES.findIndex(t => t.id === tile.id);
+  if (idx === -1) idx = LETTER_TILES_EN.findIndex(t => t.id === tile.id);
+  const template = getLetterDeckTemplate(targetLang);
+  return idx >= 0 && template[idx] ? { ...template[idx] } : { ...template[0] };
+}
+
+function syncDeckLanguage(targetLang = currentLang) {
+  if (Array.isArray(gameState.deck)) {
+    gameState.deck = gameState.deck.map(tile => mapTileToLang(tile, targetLang));
+  }
+  if (gameState.currentLetterTile) {
+    gameState.currentLetterTile = mapTileToLang(gameState.currentLetterTile, targetLang);
+  }
+}
+
+function createDefaultState(previousPlayers = null) {
+  const players = Array.isArray(previousPlayers) && previousPlayers.length >= 2
+    ? previousPlayers.slice(0, 6).map((p, index) => ({
+      id: p.id || 'p' + (index + 1),
+      name: p.name || getDefaultPlayerName(index + 1),
+      color: p.color || AVAILABLE_COLORS[index % AVAILABLE_COLORS.length],
+      avatar: p.avatar || AVAILABLE_AVATARS[index % AVAILABLE_AVATARS.length],
+      crystals: 0,
+      roundCrystals: 0,
+      assignedCategoryId: null
+    }))
+    : [
+      { id: 'p1', name: getDefaultPlayerName(1), color: AVAILABLE_COLORS[0], avatar: '🐱', crystals: 0, roundCrystals: 0, assignedCategoryId: null },
+      { id: 'p2', name: getDefaultPlayerName(2), color: AVAILABLE_COLORS[1], avatar: '🦊', crystals: 0, roundCrystals: 0, assignedCategoryId: null },
+      { id: 'p3', name: getDefaultPlayerName(3), color: AVAILABLE_COLORS[2], avatar: '🐼', crystals: 0, roundCrystals: 0, assignedCategoryId: null }
+    ];
+
+  return {
+    version: 2,
+    currentStage: 'stage_players',
+    roundNumber: 1,
+    targetCrystals: 15,
+    activeFirstPlayerIndex: 0,
+    players,
+    dice: createDefaultDice(),
+    deck: shuffle(getLetterDeckTemplate()),
+    discardPile: [],
+    currentLetterTile: null,
+    timerSeconds: 90,
+    timerDuration: 90,
+    isTimerRunning: false,
+    winnerPlayerId: null
+  };
+}
+
+let appView = 'game'; // 'game' | 'standalone_timer' | 'symbols'
+let gameState = (function load() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem(LEGACY_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && parsed.version === 2 && Array.isArray(parsed.players) && Array.isArray(parsed.dice)) {
+        // Ensure dice have all 20 sides
+        parsed.dice.forEach(d => {
+          d.availableCategoryIds = OFFICIAL_DICE_SIDES[d.id] || d.availableCategoryIds;
+        });
+        return parsed;
+      }
+    }
+  } catch (e) {
+    console.error('Storage error:', e);
+  }
+  return createDefaultState();
+})();
+
+function saveState() {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(gameState));
+  } catch (e) {
+    console.error('Failed to save state:', e);
+  }
+}
+
+// Past Players Roster
+function loadPastPlayers() {
+  try {
+    const raw = localStorage.getItem(ROSTER_KEY) || localStorage.getItem(LEGACY_ROSTER_KEY);
+    if (raw) return JSON.parse(raw);
+  } catch (e) {}
+  return [];
+}
+
+function savePlayersToRoster(players) {
+  try {
+    const existing = loadPastPlayers();
+    const map = new Map();
+    existing.forEach(p => {
+      const name = p.name.trim();
+      if (name && !isPlaceholderPlayerName(name)) map.set(name.toLowerCase(), p);
+    });
+    players.forEach(p => {
+      const trimmed = p.name.trim();
+      if (!trimmed || isPlaceholderPlayerName(trimmed)) return;
+      map.set(trimmed.toLowerCase(), {
+        name: trimmed,
+        avatar: p.avatar,
+        color: p.color,
+        lastPlayed: Date.now()
+      });
+    });
+    const updated = Array.from(map.values()).sort((a, b) => b.lastPlayed - a.lastPlayed).slice(0, 24);
+    localStorage.setItem(ROSTER_KEY, JSON.stringify(updated));
+  } catch (e) {}
+}
+
+function removePlayerFromRoster(name) {
+  try {
+    const existing = loadPastPlayers();
+    const filtered = existing.filter(p => p.name.trim().toLowerCase() !== name.trim().toLowerCase());
+    localStorage.setItem(ROSTER_KEY, JSON.stringify(filtered));
+  } catch (e) {}
+}
+
+// Settings (Vibration always enabled by default)
+function loadSettings() {
+  sounds.isVibrationEnabled = true;
+  try {
+    const raw = localStorage.getItem(SETTINGS_KEY) || localStorage.getItem(LEGACY_SETTINGS_KEY);
+    if (raw) {
+      const s = JSON.parse(raw);
+      sounds.isMuted = !!s.isMuted;
+      if (s.lang === 'en' || s.lang === 'ru') {
+        currentLang = s.lang;
+      }
+      if (s.theme) {
+        document.documentElement.setAttribute('data-theme', s.theme);
+      }
+      return;
+    }
+  } catch (e) {}
+  const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+  document.documentElement.setAttribute('data-theme', prefersDark ? 'dark' : 'light');
+}
+
+function saveSettings() {
+  try {
+    const currentTheme = document.documentElement.getAttribute('data-theme') || 'light';
+    const s = {
+      isMuted: sounds.isMuted,
+      isVibrationEnabled: true,
+      theme: currentTheme,
+      lang: currentLang
+    };
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(s));
+  } catch (e) {}
+}
+
+// =============================================================================
+// 7. TIMER ENGINE
+// =============================================================================
+
+let timerInterval = null;
+
+function setupTimerInterval() {
+  if (timerInterval) clearInterval(timerInterval);
+  timerInterval = setInterval(() => {
+    if (gameState.isTimerRunning && gameState.timerSeconds > 0) {
+      gameState.timerSeconds--;
+      if (gameState.timerSeconds <= 10 && gameState.timerSeconds > 0) {
+        sounds.playTick(true);
+      }
+      if (gameState.timerSeconds === 0) {
+        gameState.isTimerRunning = false;
+        sounds.playTimeUpGong();
+        saveState();
+        renderApp();
+        return;
+      }
+      saveState();
+      renderTimerDigits();
+    }
+  }, 1000);
+}
+
+// =============================================================================
+// 8. CONTROLLERS & APP VIEWS
+// =============================================================================
+
+function setAppView(view) {
+  sounds.playClick();
+  appView = view;
+  // Update desktop nav
+  ['game', 'timer', 'symbols'].forEach(v => {
+    const btn = document.getElementById(`nav-btn-${v}`);
+    if (btn) btn.className = `nav-link ${appView === (v === 'timer' ? 'standalone_timer' : v) ? 'active' : ''}`;
+  });
+  // Update mobile bottom nav
+  ['game', 'timer', 'symbols'].forEach(v => {
+    const btn = document.getElementById(`bnav-${v}`);
+    if (btn) btn.className = `bnav-item ${appView === (v === 'timer' ? 'standalone_timer' : v) ? 'active' : ''}`;
+  });
+
+  const stepper = document.getElementById('game-stepper-bar');
+  if (stepper) {
+    stepper.style.display = appView === 'game' ? 'grid' : 'none';
+  }
+
+  renderApp();
+  window.scrollTo({ top: 0, behavior: 'instant' });
+}
+
+function setStage(stageId) {
+  sounds.playClick();
+  appView = 'game';
+  gameState.currentStage = stageId;
+  if (stageId === 'stage_dice') savePlayersToRoster(gameState.players);
+  saveState();
+  const stepper = document.getElementById('game-stepper-bar');
+  if (stepper) stepper.style.display = 'grid';
+  renderApp();
+  window.scrollTo({ top: 0, behavior: 'instant' });
+}
+
+function toggleMute() {
+  sounds.isMuted = !sounds.isMuted;
+  const btn = document.getElementById('mute-toggle-btn');
+  if (btn) {
+    btn.innerHTML = sounds.isMuted ? UI_ICONS.volumeX : UI_ICONS.volume2;
+    btn.style.color = sounds.isMuted ? 'var(--rose-primary)' : '';
+  }
+  saveSettings();
+}
+
+function toggleLanguage() {
+  sounds.playClick();
+  currentLang = currentLang === 'ru' ? 'en' : 'ru';
+  syncPlaceholderPlayerNames(currentLang);
+  syncDeckLanguage(currentLang);
+  saveSettings();
+  saveState();
+  applyStaticTranslations();
+  renderApp();
+
+  // Refresh open dynamic modals if any
+  const rosterModal = document.getElementById('roster-modal');
+  if (rosterModal && rosterModal.classList.contains('open')) openRosterModal(true);
+  const facesModal = document.getElementById('dice-faces-modal');
+  if (facesModal && facesModal.classList.contains('open') && activeDieForModalId !== null) openDiceFacesModal(activeDieForModalId, true);
+  const symbolModal = document.getElementById('symbol-modal');
+  if (symbolModal && symbolModal.classList.contains('open') && activeCategoryForModalId) showCategoryModal(activeCategoryForModalId, true);
+}
+
+function applyStaticTranslations() {
+  const t = str();
+  document.documentElement.lang = t.htmlLang;
+  document.title = t.docTitle;
+  const descMeta = document.querySelector('meta[name="description"]');
+  if (descMeta) descMeta.setAttribute('content', t.docDesc);
+  const ogTitle = document.querySelector('meta[property="og:title"]');
+  if (ogTitle) ogTitle.setAttribute('content', t.docTitle);
+  const ogDesc = document.querySelector('meta[property="og:description"]');
+  if (ogDesc) ogDesc.setAttribute('content', t.docDesc);
+
+  const setText = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
+  const setHTML = (id, val) => { const el = document.getElementById(id); if (el) el.innerHTML = val; };
+  const setTitle = (id, val) => { const el = document.getElementById(id); if (el) el.setAttribute('title', val); };
+
+  setText('brand-badge', t.brandBadge);
+  setText('brand-title', t.brandTitle);
+  setTitle('brand-reset-btn', t.brandTitleTooltip);
+
+  setText('nav-btn-game', t.navGame);
+  setText('nav-btn-timer', t.navTimer);
+  setText('nav-btn-symbols', t.navSymbols);
+  setText('nav-btn-rules', t.navRules);
+
+  setText('pwa-install-label', t.installBtn);
+  setTitle('pwa-install-btn', t.installBtnTooltip);
+  setText('lang-toggle-code', t.langBtnText);
+  setTitle('lang-toggle-btn', t.langBtnTooltip);
+  setTitle('mute-toggle-btn', t.muteBtnTooltip);
+  setTitle('theme-toggle-btn', t.themeBtnTooltip);
+
+  setText('step-label-players', t.stepPlayers);
+  setText('step-label-dice', t.stepDice);
+  setText('step-label-timer', t.stepTimer);
+  setText('step-label-scoring', t.stepScoring);
+
+  setText('bnav-label-game', t.navGame);
+  setText('bnav-label-timer', t.navTimer);
+  setText('bnav-label-symbols', t.navSymbols);
+  setText('bnav-label-rules', t.navRules);
+
+  setText('rules-modal-title', t.rulesModalTitle);
+  setText('rules-goal-heading', t.rulesGoalHeading);
+  setText('rules-goal-text', t.rulesGoalText);
+  setText('rules-round-heading', t.rulesRoundHeading);
+  setHTML('rules-round-li1', t.rulesRoundLi1);
+  setHTML('rules-round-li2', t.rulesRoundLi2);
+  setHTML('rules-round-li3', t.rulesRoundLi3);
+  setHTML('rules-round-li4', t.rulesRoundLi4);
+  setText('rules-composite-heading', t.rulesCompositeHeading);
+  setHTML('rules-composite-text', t.rulesCompositeText);
+  setText('rules-install-btn', t.rulesInstallBtn);
+  const reinstallBtn = document.getElementById('reinstall-app-btn');
+  if (reinstallBtn && !reinstallBtn.disabled) reinstallBtn.textContent = t.rulesReinstallBtn;
+  setText('rules-got-it-btn', t.rulesGotItBtn);
+
+  setText('ios-modal-title', t.iosTitle);
+  setText('ios-modal-intro', t.iosIntro);
+  setHTML('ios-step-1', t.iosStep1);
+  setHTML('ios-step-2', t.iosStep2);
+  setHTML('ios-step-3', t.iosStep3);
+  setText('ios-got-it-btn', t.rulesGotItBtn);
+
+  setText('symbol-accept-heading', t.symbolAcceptHeading);
+  setText('symbol-examples-heading', t.symbolExamplesHeading);
+  setText('symbol-close-btn', t.closeBtn);
+
+  setText('dice-faces-subtitle', t.diceFacesSubtitle);
+  setText('dice-faces-done-btn', t.doneBtn);
+
+  setText('roster-modal-title', t.rosterTitle);
+  setText('roster-close-btn', t.closeBtn);
+
+  setText('reset-modal-title', t.resetModalTitle);
+  setText('reset-modal-body', t.resetModalBody);
+  setText('reset-cancel-btn', t.cancelBtn);
+  setText('reset-confirm-btn', t.confirmResetBtn);
+}
+
+function toggleTheme() {
+  sounds.playClick();
+  const current = document.documentElement.getAttribute('data-theme');
+  const next = current === 'dark' ? 'light' : 'dark';
+  document.documentElement.setAttribute('data-theme', next);
+  const btn = document.getElementById('theme-toggle-btn');
+  if (btn) btn.innerHTML = next === 'dark' ? UI_ICONS.sun : UI_ICONS.moon;
+  saveSettings();
+}
+
+// Main Render Dispatcher
+function renderApp() {
+  // Update Stepper
+  ['stage_players', 'stage_dice', 'stage_timer', 'stage_scoring'].forEach(s => {
+    const btn = document.getElementById(`step-${s}`);
+    if (btn) btn.className = `step-btn ${gameState.currentStage === s && appView === 'game' ? 'active' : ''}`;
+  });
+
+  const container = document.getElementById('stage-view-container');
+  if (!container) return;
+
+  if (appView === 'standalone_timer') {
+    renderStandaloneTimer(container);
+    return;
+  }
+  if (appView === 'symbols') {
+    renderSymbolsLibrary(container);
+    return;
+  }
+
+  switch (gameState.currentStage) {
+    case 'stage_players':
+      renderStagePlayers(container);
+      break;
+    case 'stage_dice':
+      renderStageDice(container);
+      break;
+    case 'stage_timer':
+      renderStageTimer(container);
+      break;
+    case 'stage_scoring':
+      renderStageScoring(container);
+      break;
+  }
+}
+
+// =============================================================================
+// 9. STAGE 1: PLAYERS & TARGET
+// =============================================================================
+
+function renderStagePlayers(container) {
+  const t = str();
+  const past = loadPastPlayers();
+  const currentNames = new Set(gameState.players.map(p => p.name.trim().toLowerCase()));
+  const unselectedPast = past.filter(p => !currentNames.has(p.name.trim().toLowerCase()));
+
+  container.innerHTML = `
+    <!-- Target Crystals Row (Compact) -->
+    <div class="card target-row">
+      <div style="display: flex; align-items: center; gap: 8px;">
+        <span style="font-size: 1.3rem;">🏆</span>
+        <div>
+          <div style="font-size: 0.8rem; font-weight: 900;">${t.goalTitle}</div>
+          <div style="font-size: 0.68rem; color: var(--text-muted);">${t.goalSubtitle}</div>
+        </div>
+      </div>
+      <div class="target-btns">
+        ${[10, 15, 20].map(n => `
+          <button class="target-pill ${gameState.targetCrystals === n ? 'active' : ''}" onclick="setTargetCrystals(${n})">${n} 💎</button>
+        `).join('')}
+      </div>
+    </div>
+
+    <!-- Quick select past players (Compact) -->
+    ${unselectedPast.length > 0 && (gameState.players.length < 6 || gameState.players.some(p => isPlaceholderPlayerName(p.name))) ? `
+      <div class="past-roster-box">
+        <div style="display: flex; align-items: center; justify-content: space-between;">
+          <div style="font-size: 0.72rem; font-weight: 900; color: var(--teal-hover);">
+            ${t.quickPastTitle}
+          </div>
+          <button style="background: none; border: none; font-size: 0.68rem; font-weight: 800; color: var(--teal-primary); cursor: pointer;" onclick="openRosterModal()">
+            ${t.allCount(past.length)}
+          </button>
+        </div>
+        <div class="past-chips-wrap">
+          ${unselectedPast.slice(0, 6).map(p => `
+            <button class="past-chip-btn" onclick="addPlayerFromRoster('${p.name}', '${p.avatar}', '${p.color}')">
+              <span>${p.avatar}</span>
+              <span>${p.name}</span>
+              <span style="color: var(--teal-primary); font-weight: 900;">+</span>
+            </button>
+          `).join('')}
+        </div>
+      </div>
+    ` : ''}
+
+    <!-- Players List Card -->
+    <div class="card">
+      <div style="display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--border-color); padding-bottom: 6px;">
+        <div style="display: flex; align-items: center; gap: 6px; font-weight: 900; font-size: 0.82rem;">
+          ${UI_ICONS.users}
+          <span>${t.playersInGame(gameState.players.length)}</span>
+        </div>
+        <div style="display: flex; align-items: center; gap: 6px;">
+          ${past.length > 0 ? `
+            <button style="background: none; border: none; font-size: 0.72rem; font-weight: 700; color: var(--text-muted); cursor: pointer;" onclick="openRosterModal()">
+              ${t.savedBtn}
+            </button>
+          ` : ''}
+          ${gameState.players.length < 6 ? `
+            <button class="btn-primary" style="padding: 4px 10px; font-size: 0.72rem; min-height: 34px;" onclick="addNewPlayer()">
+              ${t.addPlayerBtn}
+            </button>
+          ` : ''}
+        </div>
+      </div>
+
+      <div class="players-grid">
+        ${gameState.players.map((p, idx) => `
+          <div class="player-item-card ${idx === gameState.activeFirstPlayerIndex ? 'first-player' : ''}">
+            <div class="player-input-wrap">
+              <select class="avatar-select" onchange="changeAvatar('${p.id}', this.value)">
+                ${AVAILABLE_AVATARS.map(av => `<option value="${av}" ${av === p.avatar ? 'selected' : ''}>${av}</option>`).join('')}
+              </select>
+              <input type="text" class="player-name-input" value="${p.name}" oninput="changePlayerName('${p.id}', this.value)" placeholder="${t.playerPlaceholder}">
+            </div>
+
+            <div style="display: flex; align-items: center; gap: 4px; flex-shrink: 0;">
+              <button class="btn-make-first ${idx === gameState.activeFirstPlayerIndex ? 'active' : ''}" onclick="setFirstPlayer(${idx})">
+                ${idx === gameState.activeFirstPlayerIndex ? t.firstBadge : t.makeFirstBtn}
+              </button>
+              ${gameState.players.length > 2 ? `
+                <button class="btn-remove-player" onclick="removePlayer('${p.id}')" title="${t.removeBtnTitle}">${UI_ICONS.trash}</button>
+              ` : ''}
+            </div>
+          </div>
+        `).join('')}
+      </div>
+    </div>
+
+    <!-- Start Button -->
+    <div style="display: flex; justify-content: flex-end; padding-top: 2px;">
+      <button class="btn-primary btn-block" onclick="setStage('stage_dice')">
+        <span>${t.startPartyCta}</span>
+        ${UI_ICONS.arrowRight}
+      </button>
+    </div>
+  `;
+}
+
+function setTargetCrystals(num) {
+  sounds.playClick();
+  gameState.targetCrystals = num;
+  saveState();
+  renderApp();
+}
+
+function setFirstPlayer(idx) {
+  sounds.playClick();
+  gameState.activeFirstPlayerIndex = idx;
+  saveState();
+  renderApp();
+}
+
+function changeAvatar(id, av) {
+  const p = gameState.players.find(x => x.id === id);
+  if (p) {
+    p.avatar = av;
+    saveState();
+  }
+}
+
+function changePlayerName(id, name) {
+  const idx = gameState.players.findIndex(x => x.id === id);
+  if (idx >= 0) {
+    gameState.players[idx].name = name || getDefaultPlayerName(idx + 1);
+    saveState();
+  }
+}
+
+function addNewPlayer() {
+  if (gameState.players.length >= 6) return;
+  sounds.playClick();
+  const idx = gameState.players.length + 1;
+  gameState.players.push({
+    id: 'p_' + Date.now(),
+    name: getDefaultPlayerName(idx),
+    color: AVAILABLE_COLORS[(idx - 1) % AVAILABLE_COLORS.length],
+    avatar: AVAILABLE_AVATARS[(idx - 1) % AVAILABLE_AVATARS.length],
+    crystals: 0,
+    roundCrystals: 0,
+    assignedCategoryId: null
+  });
+  saveState();
+  renderApp();
+}
+
+function addPlayerFromRoster(name, avatar, color) {
+  const normalizedName = name.trim().toLowerCase();
+  if (gameState.players.some(p => p.name.trim().toLowerCase() === normalizedName)) return;
+
+  const placeholderIndex = gameState.players.findIndex(p => isPlaceholderPlayerName(p.name));
+  if (placeholderIndex === -1 && gameState.players.length >= 6) return;
+
+  sounds.playClick();
+  const player = {
+    id: placeholderIndex >= 0 ? gameState.players[placeholderIndex].id : 'p_' + Date.now(),
+    name: name.trim(),
+    avatar: avatar || '🐱',
+    color: color || AVAILABLE_COLORS[(placeholderIndex >= 0 ? placeholderIndex : gameState.players.length) % AVAILABLE_COLORS.length],
+    crystals: 0,
+    roundCrystals: 0,
+    assignedCategoryId: null
+  };
+
+  if (placeholderIndex >= 0) gameState.players[placeholderIndex] = player;
+  else gameState.players.push(player);
+  saveState();
+  renderApp();
+}
+
+function removePlayer(id) {
+  if (gameState.players.length <= 2) return;
+  sounds.playClick();
+  gameState.players = gameState.players.filter(p => p.id !== id);
+  if (gameState.activeFirstPlayerIndex >= gameState.players.length) {
+    gameState.activeFirstPlayerIndex = 0;
+  }
+  saveState();
+  renderApp();
+}
+
+// =============================================================================
+// 10. STAGE 2: 2 DICE PER ROW GRID (MATCHING SCREENSHOT)
+// =============================================================================
+
+function getNextUnassignedPlayer() {
+  for (let i = 0; i < gameState.players.length; i++) {
+    const idx = (gameState.activeFirstPlayerIndex + i) % gameState.players.length;
+    if (!gameState.players[idx].assignedCategoryId) {
+      return gameState.players[idx];
+    }
+  }
+  return null;
+}
+
+function renderStageDice(container) {
+  const t = str();
+  const currentPicker = getNextUnassignedPlayer();
+  const allPicked = gameState.players.every(p => p.assignedCategoryId !== null);
+
+  container.innerHTML = `
+    <!-- Top banner with controls -->
+    <div id="dice-window-box" class="dice-window">
+      <div class="word-limits-notice">
+        ${t.wordLimitsNotice(gameState.players.length)}
+      </div>
+
+      <div class="dice-controls-bar">
+        <button id="btn-roll" class="btn-roll-dice" onclick="rollAllDice()">
+          ${UI_ICONS.dices}
+          <span>${t.rollAllDice}</span>
+        </button>
+
+        ${!allPicked && currentPicker ? `
+          <div style="display: flex; align-items: center; gap: 6px;">
+            <span style="font-size: 0.72rem; color: var(--text-muted); font-weight: 700;">${t.pickingLabel}</span>
+            <span class="picker-badge" style="background-color: ${currentPicker.color};">
+              <span>${currentPicker.avatar}</span>
+              <span>${currentPicker.name}</span>
+            </span>
+          </div>
+        ` : `
+          <div style="display: flex; align-items: center; gap: 5px; font-size: 0.78rem; font-weight: 800; color: var(--teal-primary);">
+            ${UI_ICONS.check}
+            <span>${t.allPickedLabel}</span>
+          </div>
+        `}
+      </div>
+
+      <!-- EXACTLY 2 DICE PER ROW GRID (Matching User Screenshot) -->
+      <div class="dice-grid-2col" id="dice-grid-2col">
+        ${gameState.dice.map((die) => {
+          const cat = getLocalizedCategory(CATEGORIES_MAP.get(die.categoryId) || CATEGORIES[0]);
+          const assignedP = die.assignedPlayerId ? gameState.players.find(p => p.id === die.assignedPlayerId) : null;
+          const isSelectable = !allPicked && !assignedP && !!currentPicker;
+
+          return `
+            <div class="die-card-v2 ${assignedP ? 'assigned' : ''}" onclick="${isSelectable ? `pickDie(${die.id})` : ''}">
+              <!-- Header: №{die.id} (left) -> assigned pill (CENTER) -> action icons (right) -->
+              <div class="die-header-v2">
+                <!-- User requirement 2 -->
+                <span class="die-num">№${die.id}</span>
+
+                <!-- User requirement 3: centered assigned badge -->
+                <div style="flex: 1; display: flex; justify-content: center; overflow: hidden; padding: 0 2px;">
+                  ${assignedP ? `
+                    <span class="die-assigned-pill" style="background-color: ${assignedP.color};" title="${assignedP.avatar} ${assignedP.name}">
+                      <span>${assignedP.avatar}</span>
+                      <span style="overflow: hidden; text-overflow: ellipsis;">${assignedP.name}</span>
+                    </span>
+                  ` : ''}
+                </div>
+
+                <div class="die-actions-group">
+                  ${!assignedP ? `
+                    <button class="die-action-icon-btn" onclick="event.stopPropagation(); rollSingleDie(${die.id})" title="${t.rerollDieTitle}">
+                      ${UI_ICONS.rotate}
+                    </button>
+                  ` : ''}
+
+                  <button class="die-action-icon-btn" onclick="event.stopPropagation(); openDiceFacesModal(${die.id})" title="${t.allFacesTitle(die.availableCategoryIds.length)}">
+                    ${UI_ICONS.layers}
+                  </button>
+
+                  <button class="die-action-icon-btn" onclick="event.stopPropagation(); showCategoryModal('${cat.id}')" title="${t.infoExamplesTitle}">
+                    ${UI_ICONS.info}
+                  </button>
+                </div>
+              </div>
+
+              <!-- Center: White Box with SVG Icon & Category Name -->
+              <div style="margin: 8px 0; text-align: center;">
+                <div class="die-icon-box-v2">
+                  ${renderCategoryIcon(cat, 38)}
+                </div>
+                <div class="die-name-v2">${cat.shortName}</div>
+              </div>
+
+              <!-- Footer: Prominent Rounded Action Button -->
+              <div>
+                ${isSelectable ? `
+                  <button class="btn-pick-die-v2" onclick="event.stopPropagation(); pickDie(${die.id})">${t.pickBtn}</button>
+                ` : assignedP ? `
+                  <button class="btn-unpick-die-v2" onclick="event.stopPropagation(); unpickDie(${die.id})">${t.unpickBtn}</button>
+                ` : `
+                  <div style="height: 42px; display: flex; align-items: center; justify-content: center; font-size: 0.72rem; color: var(--text-muted); font-weight: 700; border: 1px dashed var(--border-color); border-radius: var(--radius-lg);">
+                    ${t.freeDie}
+                  </div>
+                `}
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    </div>
+
+    <!-- Summary of selected topics -->
+    <div class="card" style="padding: 0.75rem;">
+      <div style="display: flex; align-items: center; justify-content: space-between; font-size: 0.75rem; font-weight: 800;">
+        <span>${t.selectedTopicsHeader}</span>
+        <span style="color: var(--teal-primary); font-size: 0.7rem;">${t.ownDieRuleHint}</span>
+      </div>
+      <div class="topics-summary-grid">
+        ${gameState.players.map(p => {
+          const assignedDie = gameState.dice.find(d => d.assignedPlayerId === p.id);
+          const cat = assignedDie ? getLocalizedCategory(CATEGORIES_MAP.get(assignedDie.categoryId)) : null;
+          return `
+            <div class="topic-summary-item">
+              <div style="display: flex; align-items: center; gap: 5px; min-width: 0;">
+                <span style="font-size: 1.1rem; flex-shrink: 0;">${p.avatar}</span>
+                <div style="min-width: 0;">
+                  <div style="font-size: 0.72rem; font-weight: 900; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${p.name}</div>
+                  <div style="font-size: 0.68rem; color: var(--teal-primary); font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+                    ${cat ? cat.shortName : t.pickingStatus}
+                  </div>
+                </div>
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    </div>
+
+    <!-- User requirement 4: .btn-primary .btn-block .btn-amber -->
+    <div id="dice-bottom-cta" style="width: 100%; padding-top: 4px; scroll-margin-top: 70px;">
+      <button class="btn-primary btn-block ${allPicked ? 'btn-amber' : ''}" style="${!allPicked ? 'opacity: 0.6; cursor: not-allowed;' : ''}" onclick="${allPicked ? 'proceedToStage3()' : ''}">
+        <span>${allPicked ? t.ctaAllPicked : t.ctaWaitingPicks(gameState.players.filter(p => !p.assignedCategoryId).length)}</span>
+        ${UI_ICONS.arrowRight}
+      </button>
+    </div>
+  `;
+}
+
+function rollAllDice() {
+  const btn = document.getElementById('btn-roll');
+  if (btn) btn.disabled = true;
+  sounds.playDiceRoll();
+
+  // Auto-scroll to dice window (Requirement 4)
+  setTimeout(() => {
+    const box = document.getElementById('dice-grid-2col');
+    if (box) box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, 60);
+
+  setTimeout(() => {
+    gameState.dice = [1, 2, 3, 4, 5, 6].map(dieNum => {
+      const sides = OFFICIAL_DICE_SIDES[dieNum] || ['cook_dishes'];
+      const randomSide = sides[Math.floor(Math.random() * sides.length)];
+      return {
+        id: dieNum,
+        categoryId: randomSide,
+        assignedPlayerId: null,
+        availableCategoryIds: sides
+      };
+    });
+    gameState.players.forEach(p => p.assignedCategoryId = null);
+    saveState();
+    renderApp();
+  }, 450);
+}
+
+function rollSingleDie(dieId) {
+  sounds.playDiceRoll();
+  const die = gameState.dice.find(d => d.id === dieId);
+  if (die) {
+    const sides = die.availableCategoryIds || OFFICIAL_DICE_SIDES[die.id] || ['cook_dishes'];
+    die.categoryId = sides[Math.floor(Math.random() * sides.length)];
+    saveState();
+    renderApp();
+  }
+}
+
+function pickDie(dieId) {
+  const picker = getNextUnassignedPlayer();
+  if (!picker) return;
+
+  const targetDie = gameState.dice.find(d => d.id === dieId);
+  if (!targetDie || targetDie.assignedPlayerId) return;
+
+  sounds.playPickDie();
+  targetDie.assignedPlayerId = picker.id;
+  picker.assignedCategoryId = targetDie.categoryId;
+  saveState();
+  renderApp();
+
+  const allPicked = gameState.players.every(p => p.assignedCategoryId !== null);
+  if (allPicked) {
+    // Auto-scroll to bottom CTA button (Requirement 4)
+    setTimeout(() => {
+      const cta = document.getElementById('dice-bottom-cta');
+      if (cta) cta.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }, 350);
+  }
+}
+
+function unpickDie(dieId) {
+  const targetDie = gameState.dice.find(d => d.id === dieId);
+  if (!targetDie || !targetDie.assignedPlayerId) return;
+
+  sounds.playUnpickDie();
+  const player = gameState.players.find(p => p.id === targetDie.assignedPlayerId);
+  if (player) player.assignedCategoryId = null;
+  targetDie.assignedPlayerId = null;
+
+  saveState();
+  renderApp();
+}
+
+function proceedToStage3() {
+  sounds.playClick();
+  if (!gameState.currentLetterTile) {
+    if (gameState.deck.length === 0) {
+      gameState.deck = shuffle(getLetterDeckTemplate());
+      gameState.discardPile = [];
+    }
+    gameState.currentLetterTile = gameState.deck.shift();
+  } else {
+    gameState.currentLetterTile = mapTileToLang(gameState.currentLetterTile, currentLang);
+  }
+  gameState.timerSeconds = gameState.timerDuration;
+  gameState.isTimerRunning = false;
+  setStage('stage_timer');
+}
+
+// =============================================================================
+// 11. STAGE 3: LETTER & TABLETOP 2 COLUMNS (FULL PLAYER NAMES VISIBLE)
+// =============================================================================
+
+function renderStageTimer(container) {
+  const t = str();
+  const tile = gameState.currentLetterTile ? mapTileToLang(gameState.currentLetterTile, currentLang) : null;
+  const isComposite = tile && tile.isComposite;
+  const minutes = Math.floor(gameState.timerSeconds / 60);
+  const seconds = gameState.timerSeconds % 60;
+  const timeFormatted = `${minutes}:${seconds < 10 ? '0' : ''}${seconds}`;
+  const isUrgent = gameState.timerSeconds <= 10 && gameState.timerSeconds > 0;
+
+  container.innerHTML = `
+    <!-- Top banner & 90s Sand Timer Card -->
+    <div class="letter-hero-card">
+      <div style="display: flex; align-items: center; gap: 10px;">
+        <div class="letter-tile-box ${isComposite ? 'composite' : ''}" onclick="drawNewLetter()" title="${t.drawNewTitle}">
+          ${tile ? tile.displayLabel : '?'}
+        </div>
+        <div>
+          <div style="font-size: 0.65rem; font-weight: 900; text-transform: uppercase; color: var(--amber-hover);">
+            ${isComposite ? t.compositeLetterLabel : t.roundLetterLabel}
+          </div>
+          <div style="font-size: 0.95rem; font-weight: 900; line-height: 1.2;">
+            ${isComposite ? t.anyOfLetters(tile.letters.join(', ')) : t.wordsStartingWith(tile ? tile.letters[0] : '?')}
+          </div>
+          <div style="font-size: 0.68rem; color: var(--text-muted); margin-top: 2px;">
+            ${t.deckCount(gameState.deck.length)}
+            <button style="background: none; border: none; color: var(--amber-hover); font-weight: 800; cursor: pointer;" onclick="drawNewLetter()">${t.drawNewBtn}</button>
+          </div>
+        </div>
+      </div>
+
+      <div style="display: flex; align-items: center; gap: 8px; flex-direction: column;">
+        <div class="timer-digits-box">
+          <div id="stage3-timer-digits" class="timer-digits ${isUrgent ? 'urgent' : ''}">${timeFormatted}</div>
+          <div class="timer-progress-track">
+            <div id="stage3-timer-progress" class="timer-progress-fill" style="width: ${(gameState.timerSeconds / gameState.timerDuration) * 100}%;"></div>
+          </div>
+        </div>
+
+        <div style="display: flex; align-items: center; gap: 4px;">
+          ${!gameState.isTimerRunning ? `
+            <button class="btn-primary" style="padding: 6px 12px; font-size: 0.75rem; min-height: 38px;" onclick="startTimerAndScroll()">
+              ${UI_ICONS.play} <span>${gameState.timerSeconds === 0 ? `${gameState.timerDuration}${t.secSuffix}` : t.startBtn}</span>
+            </button>
+          ` : `
+            <button class="btn-primary" style="padding: 6px 12px; font-size: 0.75rem; min-height: 38px; background: var(--bg-card-sub); color: var(--text-main);" onclick="pauseTimer()">
+              ${UI_ICONS.pause} <span>${t.pauseBtn}</span>
+            </button>
+          `}
+          <button style="padding: 6px 8px; border-radius: var(--radius-md); border: 1px solid var(--border-color); background: var(--bg-card-sub); font-size: 0.72rem; font-weight: 800; color: var(--text-main); cursor: pointer; min-height: 38px;" onclick="addTimerSecs(15)">
+            ${t.add15sBtn}
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- STRICTLY 2 COLUMNS: TABLETOP TOPICS DISPLAY (FULL PLAYER NAMES VISIBLE) -->
+    <div id="stage3-topics-section" class="card" style="scroll-margin-top: 70px;">
+      <div style="display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--border-color); padding-bottom: 6px;">
+        <div style="display: flex; align-items: center; gap: 5px; font-size: 0.78rem; font-weight: 900;">
+          <span style="color: var(--teal-primary);">${UI_ICONS.users}</span>
+          <span>${t.tabletopTopicsTitle(gameState.players.length)}</span>
+        </div>
+        <div style="font-size: 0.68rem; font-weight: 800; color: var(--teal-primary);">
+          ${t.tabletopLimitsHint(gameState.players.length)}
+        </div>
+      </div>
+
+      <div class="stage3-topics-grid">
+        ${gameState.players.map(p => {
+          const assignedDie = gameState.dice.find(d => d.assignedPlayerId === p.id);
+          const cat = assignedDie ? getLocalizedCategory(CATEGORIES_MAP.get(assignedDie.categoryId)) : null;
+          return `
+            <div class="stage3-topic-card" onclick="${cat ? `showCategoryModal('${cat.id}')` : ''}">
+              <div class="stage3-topic-bar" style="background-color: ${p.color};"></div>
+
+              <!-- Full player name 100% visible and unclipped -->
+              <div class="stage3-card-header">
+                <div style="display: flex; align-items: center; gap: 4px; min-width: 0;">
+                  <span style="font-size: 1.1rem; flex-shrink: 0;">${p.avatar}</span>
+                  <span class="stage3-player-name">${p.name}</span>
+                </div>
+                <span style="font-size: 0.65rem; font-weight: 900; color: #ffffff; background-color: ${p.color}; padding: 1px 6px; border-radius: 999px; flex-shrink: 0;">
+                  ${p.crystals}💎
+                </span>
+              </div>
+
+              <!-- Topic icon & short name -->
+              <div class="stage3-icon-box">
+                ${cat ? renderCategoryIcon(cat, 26) : '?'}
+              </div>
+              <div class="stage3-title">${cat ? cat.shortName : t.notPicked}</div>
+
+              <div style="font-size: 0.65rem; color: var(--text-muted); font-weight: 700; text-align: center; margin-top: 2px;">
+                ${t.upTo3Words}
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    </div>
+
+    <!-- Finish CTA Button -->
+    <div style="display: flex; justify-content: flex-end; padding-top: 2px;">
+      <button class="btn-primary btn-block" onclick="proceedToScoring()">
+        <span>${t.toScoringCta}</span>
+        ${UI_ICONS.arrowRight}
+      </button>
+    </div>
+  `;
+}
+
+function renderTimerDigits() {
+  const digits = document.getElementById('stage3-timer-digits');
+  const standaloneDigits = document.getElementById('standalone-digits');
+  const prog = document.getElementById('stage3-timer-progress');
+  const minutes = Math.floor(gameState.timerSeconds / 60);
+  const seconds = gameState.timerSeconds % 60;
+  const formatted = `${minutes}:${seconds < 10 ? '0' : ''}${seconds}`;
+  const isUrgent = gameState.timerSeconds <= 10 && gameState.timerSeconds > 0;
+
+  if (digits) {
+    digits.textContent = formatted;
+    digits.classList.toggle('urgent', isUrgent);
+  }
+  if (standaloneDigits) {
+    standaloneDigits.textContent = formatted;
+    standaloneDigits.classList.toggle('urgent', isUrgent);
+  }
+  if (prog) {
+    prog.style.width = `${(gameState.timerSeconds / gameState.timerDuration) * 100}%`;
+  }
+}
+
+function startTimerAndScroll() {
+  if (gameState.timerSeconds === 0) {
+    gameState.timerSeconds = gameState.timerDuration;
+  }
+  gameState.isTimerRunning = true;
+  sounds.playClick();
+  saveState();
+  renderApp();
+
+  // Auto-scroll to topics section on timer start (Requirement 4)
+  setTimeout(() => {
+    const topics = document.getElementById('stage3-topics-section');
+    if (topics) topics.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, 120);
+}
+
+function startStandaloneTimer() {
+  if (gameState.timerSeconds === 0) {
+    gameState.timerSeconds = gameState.timerDuration;
+  }
+  gameState.isTimerRunning = true;
+  sounds.playClick();
+  saveState();
+  renderApp();
+}
+
+function pauseTimer() {
+  gameState.isTimerRunning = false;
+  sounds.playClick();
+  saveState();
+  renderApp();
+}
+
+function resetStandaloneTimer() {
+  gameState.isTimerRunning = false;
+  gameState.timerSeconds = gameState.timerDuration;
+  sounds.playClick();
+  saveState();
+  renderApp();
+}
+
+function setStandaloneDuration(secs) {
+  gameState.isTimerRunning = false;
+  gameState.timerDuration = secs;
+  gameState.timerSeconds = secs;
+  sounds.playClick();
+  saveState();
+  renderApp();
+}
+
+function addTimerSecs(secs) {
+  sounds.playClick();
+  gameState.timerSeconds += secs;
+  saveState();
+  renderTimerDigits();
+}
+
+function drawNewLetter() {
+  sounds.playClick();
+  if (gameState.deck.length === 0) {
+    gameState.deck = shuffle(getLetterDeckTemplate());
+  }
+  gameState.currentLetterTile = mapTileToLang(gameState.deck.shift(), currentLang);
+  saveState();
+  renderApp();
+}
+
+function proceedToScoring() {
+  gameState.isTimerRunning = false;
+  sounds.playClick();
+  setStage('stage_scoring');
+}
+
+// =============================================================================
+// 12. STAGE 4: SCORING (DUAL CRYSTAL SCORE DISPLAY)
+// =============================================================================
+
+let lastVictorySoundKey = null;
+
+function renderStageScoring(container) {
+  const t = str();
+  const firstPlayer = gameState.players[gameState.activeFirstPlayerIndex] || gameState.players[0];
+  const winner = gameState.players.find(p => p.crystals >= gameState.targetCrystals);
+
+  if (winner) {
+    const key = `${gameState.roundNumber}:${winner.id}`;
+    if (lastVictorySoundKey !== key) {
+      lastVictorySoundKey = key;
+      sounds.playVictory();
+    }
+  } else {
+    lastVictorySoundKey = null;
+  }
+
+  const roundTotalScored = gameState.players.reduce((sum, p) => sum + (p.roundCrystals || 0), 0);
+
+  container.innerHTML = `
+    <div class="card card-banner">
+      <div class="banner-header">
+        <div class="banner-title-wrap">
+          <div class="stage-num-badge">4</div>
+          <div>
+            <h2 class="stage-title">${t.stage4Title}</h2>
+            <div class="stage-desc">${t.stage4Desc}</div>
+          </div>
+        </div>
+        <button class="icon-btn" onclick="openRulesModal()" title="${t.rulesTitleAttr}">${UI_ICONS.help}</button>
+      </div>
+
+      <div style="background-color: var(--bg-card); padding: 8px 10px; border-radius: var(--radius-md); font-size: 0.72rem; line-height: 1.4; border: 1px solid var(--border-color);">
+        <div>${t.stage4Step1(firstPlayer.avatar, firstPlayer.name)}</div>
+        <div>${t.stage4Step2}</div>
+        <div>${t.stage4Step3}</div>
+      </div>
+    </div>
+
+    <!-- Winner Celebration Banner -->
+    ${winner ? `
+      <div class="card" style="background: linear-gradient(135deg, #f59e0b, #ea580c); color: #ffffff; text-align: center; padding: 1.25rem;">
+        <div style="font-size: 2.2rem;">🏆 💎 🎉</div>
+        <h3 style="font-size: 1.25rem; font-weight: 900; margin: 4px 0;">${t.winnerTitle(winner.avatar, winner.name)}</h3>
+        <p style="font-size: 0.8rem; opacity: 0.95;">${t.winnerSubtitle(winner.crystals, gameState.targetCrystals)}</p>
+        <div style="margin-top: 10px;">
+          <button class="btn-primary" style="background: #ffffff; color: #0f172a;" onclick="resetEntireGame()">
+            ${t.startNewGameBtn}
+          </button>
+        </div>
+      </div>
+    ` : ''}
+
+    <!-- Players Scoring Cards with DUAL CRYSTAL INDICATORS -->
+    <div class="card">
+      <div style="display: flex; align-items: center; justify-content: space-between; font-size: 0.72rem;">
+        <span style="font-weight: 900; text-transform: uppercase; color: var(--text-muted);">
+          ${t.playersScoreLabel}
+        </span>
+        <div style="display: flex; align-items: center; gap: 6px;">
+          ${roundTotalScored > 0 ? `
+            <span style="background: var(--teal-light); color: var(--teal-hover); padding: 1px 8px; border-radius: 999px; font-weight: 900;">
+              ${t.roundTotalBadge(roundTotalScored)}
+            </span>
+          ` : ''}
+          <span style="font-weight: 900; color: var(--amber-hover);">
+            ${t.targetLabel(gameState.targetCrystals)}
+          </span>
+        </div>
+      </div>
+
+      <div class="scoring-grid">
+        ${gameState.players.map((p, idx) => {
+          const assignedDie = gameState.dice.find(d => d.assignedPlayerId === p.id);
+          const cat = assignedDie ? getLocalizedCategory(CATEGORIES_MAP.get(assignedDie.categoryId)) : null;
+          const isFirst = idx === gameState.activeFirstPlayerIndex;
+          const progress = Math.min(100, (p.crystals / gameState.targetCrystals) * 100);
+          const roundCrystals = p.roundCrystals || 0;
+
+          return `
+            <div class="scoring-item-card">
+              <div class="scoring-top-row">
+                <div style="display: flex; align-items: center; gap: 8px; min-width: 0;">
+                  <span style="font-size: 1.4rem; flex-shrink: 0;">${p.avatar}</span>
+                  <div style="min-width: 0;">
+                    <div style="display: flex; align-items: center; gap: 4px;">
+                      <span style="font-size: 0.82rem; font-weight: 900; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${p.name}</span>
+                      ${isFirst ? `<span style="font-size: 0.62rem; background: var(--teal-light); color: var(--teal-hover); padding: 1px 4px; border-radius: 4px; font-weight: 800;">${t.firstBadge}</span>` : ''}
+                    </div>
+                    <div style="font-size: 0.7rem; color: var(--teal-primary); font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+                      ${cat ? cat.shortName : t.noTopic}
+                    </div>
+                  </div>
+                </div>
+
+                <div style="display: flex; align-items: center; gap: 4px; flex-shrink: 0;">
+                  <button class="btn-crystal-mod" onclick="modifyCrystals('${p.id}', -1)" ${p.crystals <= 0 ? 'disabled style="opacity: 0.3;"' : ''}>
+                    ${UI_ICONS.minus}
+                  </button>
+                  <button class="btn-crystal-mod plus" onclick="modifyCrystals('${p.id}', 1)" title="${t.addCrystalTitle}">
+                    ${UI_ICONS.plus}
+                  </button>
+                </div>
+              </div>
+
+              <!-- Clear Dual Crystal Indicators (Round Score vs Total Score) -->
+              <div class="scoring-dual-badges">
+                <div class="badge-round-score">
+                  <span style="font-size: 0.65rem; text-transform: uppercase;">${t.inRoundLabel}</span>
+                  <span style="font-family: monospace; font-size: 0.82rem; font-weight: 900;">+${roundCrystals} 💎</span>
+                </div>
+                <div class="badge-total-score">
+                  <span style="font-size: 0.65rem; text-transform: uppercase;">${t.totalLabel}</span>
+                  <span style="font-family: monospace; font-size: 0.82rem; font-weight: 900;">${p.crystals} / ${gameState.targetCrystals} 💎</span>
+                </div>
+              </div>
+
+              <div class="score-bar-track">
+                <div class="score-bar-fill" style="width: ${progress}%;"></div>
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    </div>
+
+    <!-- Next Round CTA -->
+    ${!winner ? `
+      <div style="display: flex; justify-content: flex-end; padding-top: 2px;">
+        <button class="btn-primary btn-block" onclick="nextRoundAction()">
+          <span>${t.nextRoundCta(gameState.roundNumber + 1)}</span>
+          ${UI_ICONS.rotate}
+        </button>
+      </div>
+    ` : ''}
+  `;
+}
+
+function modifyCrystals(playerId, delta) {
+  const p = gameState.players.find(x => x.id === playerId);
+  if (p) {
+    p.crystals = Math.max(0, p.crystals + delta);
+    p.roundCrystals = Math.max(0, (p.roundCrystals || 0) + delta);
+    if (delta > 0) sounds.playGemChime();
+    saveState();
+    renderApp();
+  }
+}
+
+function nextRoundAction() {
+  sounds.playClick();
+  lastVictorySoundKey = null;
+  gameState.roundNumber++;
+  gameState.activeFirstPlayerIndex = (gameState.activeFirstPlayerIndex + 1) % gameState.players.length;
+  gameState.currentStage = 'stage_dice';
+  gameState.currentLetterTile = null;
+  gameState.timerSeconds = gameState.timerDuration;
+  gameState.isTimerRunning = false;
+  gameState.players.forEach(p => {
+    p.roundCrystals = 0;
+    p.assignedCategoryId = null;
+  });
+
+  // Roll new dice from their respective 20 sides
+  gameState.dice = [1, 2, 3, 4, 5, 6].map(dieNum => {
+    const sides = OFFICIAL_DICE_SIDES[dieNum] || ['cook_dishes'];
+    const randomSide = sides[Math.floor(Math.random() * sides.length)];
+    return {
+      id: dieNum,
+      categoryId: randomSide,
+      assignedPlayerId: null,
+      availableCategoryIds: sides
+    };
+  });
+
+  saveState();
+  renderApp();
+  window.scrollTo({ top: 0, behavior: 'instant' });
+}
+
+// =============================================================================
+// 13. MODALS (RULES, 20 FACES, SYMBOL INFO, ROSTER, RESET)
+// =============================================================================
+
+function openRulesModal() {
+  sounds.playClick();
+  document.getElementById('rules-modal').classList.add('open');
+}
+
+function closeRulesModal() {
+  sounds.playClick();
+  document.getElementById('rules-modal').classList.remove('open');
+}
+
+let activeCategoryForModalId = null;
+let activeDieForModalId = null;
+
+function showCategoryModal(categoryId, silent = false) {
+  const cat = getLocalizedCategory(CATEGORIES_MAP.get(categoryId));
+  if (!cat) return;
+  activeCategoryForModalId = categoryId;
+  if (!silent) sounds.playClick();
+  document.getElementById('symbol-title').textContent = cat.name;
+  document.getElementById('symbol-desc').textContent = cat.desc;
+
+  const acceptWrap = document.getElementById('symbol-accept-wrap');
+  const acceptText = document.getElementById('symbol-accept-text');
+  if (acceptWrap && acceptText) {
+    if (cat.acceptHint) {
+      acceptText.textContent = cat.acceptHint;
+      acceptWrap.style.display = 'block';
+    } else {
+      acceptText.textContent = '';
+      acceptWrap.style.display = 'none';
+    }
+  }
+
+  document.getElementById('symbol-examples').innerHTML = cat.examples.map(ex => `<li><strong>${ex}</strong></li>`).join('');
+  document.getElementById('symbol-modal').classList.add('open');
+}
+
+function closeCategoryModal() {
+  sounds.playClick();
+  activeCategoryForModalId = null;
+  document.getElementById('symbol-modal').classList.remove('open');
+}
+
+function openDiceFacesModal(dieId, silent = false) {
+  if (!silent) sounds.playClick();
+  activeDieForModalId = dieId;
+  const die = gameState.dice.find(d => d.id === dieId);
+  if (!die) return;
+  const t = str();
+
+  document.getElementById('dice-faces-title').textContent = t.diceFacesTitle(die.id, die.availableCategoryIds.length);
+  const grid = document.getElementById('dice-faces-grid');
+  grid.innerHTML = die.availableCategoryIds.map((catId, idx) => {
+    const cat = getLocalizedCategory(CATEGORIES_MAP.get(catId));
+    if (!cat) return '';
+    const isActive = die.categoryId === catId;
+    return `
+      <div onclick="setDieFaceFromModal(${die.id}, '${cat.id}')" style="padding: 8px; border-radius: var(--radius-md); border: ${isActive ? '2px solid var(--teal-primary)' : '1px solid var(--border-color)'}; background: ${isActive ? 'var(--teal-light)' : 'var(--bg-card-sub)'}; cursor: pointer; text-align: center; display: flex; flex-direction: column; align-items: center; justify-content: space-between;">
+        <div style="font-size: 0.65rem; color: var(--text-muted); font-weight: 700;">#${idx + 1}</div>
+        <div style="width: 32px; height: 32px; margin: 4px 0; display: flex; align-items: center; justify-content: center;">
+          ${renderCategoryIcon(cat, 26)}
+        </div>
+        <div style="font-size: 0.72rem; font-weight: 900; line-height: 1.1;">${cat.shortName}</div>
+        <div style="font-size: 0.65rem; color: var(--teal-primary); font-weight: 800; margin-top: 4px;">
+          ${isActive ? t.diceFaceActive : t.diceFacePick}
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  document.getElementById('dice-faces-modal').classList.add('open');
+}
+
+function setDieFaceFromModal(dieId, catId) {
+  sounds.playPickDie();
+  const die = gameState.dice.find(d => d.id === dieId);
+  if (die) {
+    die.categoryId = catId;
+    saveState();
+    renderApp();
+  }
+  closeDiceFacesModal();
+}
+
+function closeDiceFacesModal() {
+  activeDieForModalId = null;
+  document.getElementById('dice-faces-modal').classList.remove('open');
+}
+
+function openRosterModal(silent = false) {
+  if (!silent) sounds.playClick();
+  const t = str();
+  const past = loadPastPlayers();
+  const currentNames = new Set(gameState.players.map(p => p.name.trim().toLowerCase()));
+  const list = document.getElementById('roster-list');
+
+  if (past.length === 0) {
+    list.innerHTML = `<div style="text-align: center; padding: 1.5rem; font-size: 0.75rem; color: var(--text-muted);">${t.rosterEmpty}</div>`;
+  } else {
+    list.innerHTML = past.map(p => {
+      const isAlreadyIn = currentNames.has(p.name.trim().toLowerCase());
+      return `
+        <div style="padding: 8px 10px; border-radius: var(--radius-md); border: 1px solid var(--border-color); background: var(--bg-card-sub); display: flex; align-items: center; justify-content: space-between;">
+          <div style="display: flex; align-items: center; gap: 8px;">
+            <span style="font-size: 1.2rem;">${p.avatar}</span>
+            <div>
+              <div style="font-size: 0.8rem; font-weight: 900;">${p.name}</div>
+              <div style="font-size: 0.65rem; color: var(--text-muted);">${isAlreadyIn ? t.rosterAlreadyIn : t.rosterSaved}</div>
+            </div>
+          </div>
+          <div style="display: flex; align-items: center; gap: 4px;">
+            ${!isAlreadyIn && (gameState.players.length < 6 || gameState.players.some(player => isPlaceholderPlayerName(player.name))) ? `
+              <button class="btn-primary" style="padding: 4px 8px; font-size: 0.7rem; min-height: 32px;" onclick="addPlayerFromRoster('${p.name}', '${p.avatar}', '${p.color}'); openRosterModal(true);">
+                ${t.addPlayerBtn}
+              </button>
+            ` : ''}
+            <button class="btn-remove-player" onclick="deleteFromRoster('${p.name}')" title="${t.removeBtnTitle}">${UI_ICONS.trash}</button>
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  document.getElementById('roster-modal').classList.add('open');
+}
+
+function deleteFromRoster(name) {
+  sounds.playClick();
+  removePlayerFromRoster(name);
+  openRosterModal(true);
+  renderApp();
+}
+
+function closeRosterModal() {
+  document.getElementById('roster-modal').classList.remove('open');
+}
+
+function openResetModal() {
+  sounds.playClick();
+  document.getElementById('reset-modal').classList.add('open');
+}
+
+function closeResetModal() {
+  sounds.playClick();
+  document.getElementById('reset-modal').classList.remove('open');
+}
+
+function resetEntireGame() {
+  sounds.playClick();
+  lastVictorySoundKey = null;
+  gameState = createDefaultState(gameState.players);
+  saveState();
+  closeResetModal();
+  setAppView('game');
+  renderApp();
+  window.scrollTo({ top: 0, behavior: 'instant' });
+}
+
+// =============================================================================
+// 14. STANDALONE TIMER & 180 SYMBOLS LIBRARY VIEWS
+// =============================================================================
+
+let symbolsFilter = 'all'; // 'all' | 'home_life' | 'emotions_actions' | 'trends_geek' | 'family_kids'
+let symbolsSearchQuery = '';
+
+function escapeAttrValue(value) {
+  return String(value || '')
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function renderStandaloneTimer(container) {
+  const t = str();
+  const isUrgent = gameState.timerSeconds <= 10 && gameState.timerSeconds > 0;
+  const minutes = Math.floor(gameState.timerSeconds / 60);
+  const seconds = gameState.timerSeconds % 60;
+  const formatted = `${minutes}:${seconds < 10 ? '0' : ''}${seconds}`;
+
+  container.innerHTML = `
+    <div class="card" style="text-align: center; padding: 2rem 1rem;">
+      <h2 style="font-size: 1.15rem; font-weight: 900; margin-bottom: 0.25rem;">${t.standaloneTitle}</h2>
+      <p style="font-size: 0.75rem; color: var(--text-muted); max-width: 420px; margin: 0 auto 1rem;">
+        ${t.standaloneDesc}
+      </p>
+
+      <div id="standalone-digits" class="${isUrgent ? 'urgent' : ''}" style="font-family: monospace; font-size: 4.5rem; font-weight: 900; margin: 0.5rem 0; line-height: 1;">
+        ${formatted}
+      </div>
+
+      <div style="display: flex; justify-content: center; gap: 8px; margin-bottom: 1.25rem; flex-wrap: wrap;">
+        ${!gameState.isTimerRunning ? `
+          <button class="btn-primary" style="padding: 10px 20px;" onclick="startStandaloneTimer()">
+            ${UI_ICONS.play} <span>${gameState.timerSeconds === 0 ? `${gameState.timerDuration}${t.secSuffix}` : t.startBtn}</span>
+          </button>
+        ` : `
+          <button class="btn-primary" style="padding: 10px 16px; background: var(--bg-card-sub); color: var(--text-main);" onclick="pauseTimer()">
+            ${UI_ICONS.pause} <span>${t.pauseBtn}</span>
+          </button>
+        `}
+        <button class="btn-primary" style="padding: 10px 16px; background: var(--bg-card-sub); color: var(--text-main);" onclick="resetStandaloneTimer()">
+          ${UI_ICONS.rotate} <span>${t.resetTimerBtn(gameState.timerDuration)}</span>
+        </button>
+      </div>
+
+      <div style="display: flex; justify-content: center; gap: 6px;">
+        <button class="target-pill ${gameState.timerDuration === 60 ? 'active' : ''}" onclick="setStandaloneDuration(60)">${t.dur60}</button>
+        <button class="target-pill ${gameState.timerDuration === 90 ? 'active' : ''}" onclick="setStandaloneDuration(90)">${t.dur90}</button>
+        <button class="target-pill ${gameState.timerDuration === 120 ? 'active' : ''}" onclick="setStandaloneDuration(120)">${t.dur120}</button>
+      </div>
+    </div>
+  `;
+}
+
+function getFilteredSymbolsForDie(dieNum) {
+  const q = symbolsSearchQuery.trim().toLowerCase();
+  return CATEGORIES
+    .filter(c => c.officialDieIndex === dieNum)
+    .filter(c => {
+      if (symbolsFilter !== 'all') return Array.isArray(c.tags) && c.tags.includes(symbolsFilter);
+      return true;
+    })
+    .map(getLocalizedCategory)
+    .filter(c => {
+      if (!q) return true;
+      return (
+        c.name.toLowerCase().includes(q) ||
+        c.shortName.toLowerCase().includes(q) ||
+        c.desc.toLowerCase().includes(q) ||
+        (c.acceptHint && c.acceptHint.toLowerCase().includes(q)) ||
+        (Array.isArray(c.examples) && c.examples.some(ex => ex.toLowerCase().includes(q)))
+      );
+    });
+}
+
+function renderSymbolsResults() {
+  const resultsEl = document.getElementById('symbols-library-results');
+  if (!resultsEl) return;
+  const t = str();
+
+  const sections = [1, 2, 3, 4, 5, 6]
+    .map(dieNum => {
+      const cats = getFilteredSymbolsForDie(dieNum);
+      if (cats.length === 0) return '';
+      return `
+        <section class="symbols-die-group">
+          <div class="symbols-die-title" style="font-size: 0.8rem; font-weight: 900; color: var(--text-main); display: flex; align-items: center; gap: 6px;">
+            <span style="background: var(--teal-primary); color: #fff; border-radius: 4px; padding: 1px 6px; font-size: 0.7rem;">#${dieNum}</span>
+            <span>${t.facesCountLabel(getDieTitle(dieNum), cats.length)}</span>
+          </div>
+
+          <div class="symbols-topics-grid">
+            ${cats.map(c => `
+              <div class="card symbols-topic-card" onclick="showCategoryModal('${c.id}')">
+                <div class="symbols-topic-content" style="display: flex; align-items: center; gap: 8px;">
+                  <div style="width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; flex-shrink: 0;">
+                    ${renderCategoryIcon(c, 26)}
+                  </div>
+                  <div style="min-width: 0;">
+                    <div style="font-size: 0.75rem; font-weight: 900; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${c.name}</div>
+                    <div style="font-size: 0.68rem; color: var(--teal-primary); font-weight: 800;">${c.shortName}</div>
+                  </div>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        </section>
+      `;
+    })
+    .filter(Boolean);
+
+  if (sections.length === 0) {
+    resultsEl.innerHTML = `
+      <div class="card" style="text-align: center; padding: 1.5rem 1rem; display: flex; flex-direction: column; align-items: center; gap: 0.75rem;">
+        <p style="font-size: 0.8rem; color: var(--text-muted);">${t.symbolsEmptyText}</p>
+        <button class="btn-secondary" onclick="resetSymbolsFilter()">${t.symbolsResetFilterBtn}</button>
+      </div>
+    `;
+    return;
+  }
+
+  resultsEl.innerHTML = sections.join('');
+}
+
+function setSymbolsFilter(filter) {
+  sounds.playClick();
+  symbolsFilter = filter;
+  document.querySelectorAll('.symbols-filter-btn').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.filter === filter);
+  });
+  renderSymbolsResults();
+}
+
+function setSymbolsSearch(query) {
+  symbolsSearchQuery = query;
+  renderSymbolsResults();
+}
+
+function resetSymbolsFilter() {
+  sounds.playClick();
+  symbolsFilter = 'all';
+  symbolsSearchQuery = '';
+  const inputEl = document.getElementById('symbols-search-input');
+  if (inputEl) inputEl.value = '';
+  document.querySelectorAll('.symbols-filter-btn').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.filter === 'all');
+  });
+  renderSymbolsResults();
+}
+
+function renderSymbolsLibrary(container) {
+  const t = str();
+  const totalCount = CATEGORIES.length;
+  const facesPerDie = OFFICIAL_DICE_SIDES[1]?.length || 32;
+
+  const filterButtons = [
+    { key: 'all', label: t.symbolsFilterAll(totalCount) },
+    { key: 'home_life', label: t.symbolsFilterHome },
+    { key: 'emotions_actions', label: t.symbolsFilterEmotions },
+    { key: 'trends_geek', label: t.symbolsFilterTrends },
+    { key: 'family_kids', label: t.symbolsFilterFamily }
+  ];
+
+  container.innerHTML = `
+    <div class="card card-banner">
+      <h2 class="stage-title">${t.symbolsLibTitle(totalCount, facesPerDie)}</h2>
+      <p style="font-size: 0.72rem; color: var(--text-muted);">
+        ${t.symbolsLibDesc(facesPerDie)}
+      </p>
+
+      <div class="symbols-toolbar">
+        <input
+          id="symbols-search-input"
+          class="symbols-search-input"
+          type="search"
+          value="${escapeAttrValue(symbolsSearchQuery)}"
+          placeholder="${escapeAttrValue(t.symbolsSearchPlaceholder)}"
+          oninput="setSymbolsSearch(this.value)"
+        >
+        <div class="symbols-filter-bar">
+          ${filterButtons.map(f => `
+            <button
+              class="symbols-filter-btn ${symbolsFilter === f.key ? 'active' : ''}"
+              data-filter="${f.key}"
+              onclick="setSymbolsFilter('${f.key}')"
+            >${f.label}</button>
+          `).join('')}
+        </div>
+      </div>
+    </div>
+
+    <div id="symbols-library-results" style="display: flex; flex-direction: column; gap: 0.75rem;"></div>
+  `;
+
+  renderSymbolsResults();
+}
+
+// =============================================================================
+// 15. PWA INSTALLATION, OFFLINE CACHE & REINSTALL (ISOLATED PER GITHUB PAGES APP)
+// =============================================================================
+
+let deferredInstallPrompt = null;
+
+function isStandaloneMode() {
+  return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+}
+
+function isIOSDevice() {
+  return /iphone|ipad|ipod/.test(window.navigator.userAgent.toLowerCase());
+}
+
+function updatePWAInstallUI() {
+  const headerBtn = document.getElementById('pwa-install-btn');
+  const rulesBtn = document.getElementById('rules-install-btn');
+  const installed = isStandaloneMode();
+  const canShow = !installed && (!!deferredInstallPrompt || isIOSDevice());
+
+  if (headerBtn) headerBtn.style.display = canShow ? 'inline-flex' : 'none';
+  if (rulesBtn) rulesBtn.style.display = canShow ? 'inline-flex' : 'none';
+}
+
+async function handlePWAInstallClick() {
+  sounds.playClick();
+  if (deferredInstallPrompt) {
+    await deferredInstallPrompt.prompt();
+    const { outcome } = await deferredInstallPrompt.userChoice;
+    if (outcome === 'accepted') {
+      deferredInstallPrompt = null;
+      updatePWAInstallUI();
+    }
+    return;
+  }
+  if (isIOSDevice() && !isStandaloneMode()) {
+    const modal = document.getElementById('ios-install-modal');
+    if (modal) modal.classList.add('open');
+  }
+}
+
+function closeIOSInstallModal() {
+  sounds.playClick();
+  const modal = document.getElementById('ios-install-modal');
+  if (modal) modal.classList.remove('open');
+}
+
+async function reinstallApp() {
+  sounds.playClick();
+  const t = str();
+  const btn = document.getElementById('reinstall-app-btn');
+  const statusEl = document.getElementById('reinstall-status');
+
+  const showStatus = (text, isError = false) => {
+    if (!statusEl) return;
+    statusEl.textContent = text;
+    statusEl.className = `reinstall-status${isError ? ' error' : ''}`;
+    statusEl.style.display = 'block';
+  };
+
+  if (!navigator.onLine) {
+    showStatus(t.reinstallOfflineErr, true);
+    return;
+  }
+
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = t.rulesReinstallingBtn;
+  }
+  showStatus(t.reinstallProgress);
+
+  try {
+    // Only clear caches and Service Workers belonging to THIS app (safe for multi-app GitHub Pages)
+    const appScope = new URL('./', window.location.href).href;
+    if ('caches' in window) {
+      const cacheNames = await caches.keys();
+      await Promise.all(
+        cacheNames
+          .filter(name => name.startsWith('cathwocom-lovlyu-na-slove') || name.includes(appScope))
+          .map(name => caches.delete(name))
+      );
+    }
+    if ('serviceWorker' in navigator) {
+      const registrations = await navigator.serviceWorker.getRegistrations();
+      await Promise.all(
+        registrations
+          .filter(reg => reg.scope === appScope || reg.scope.startsWith(appScope))
+          .map(reg => reg.unregister())
+      );
+    }
+    window.location.reload();
+  } catch (err) {
+    console.error('Reinstall error:', err);
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = t.rulesReinstallBtn;
+    }
+    showStatus(t.reinstallFailErr, true);
+  }
+}
+
+// =============================================================================
+// 16. INITIALIZATION & GLOBAL EXPORTS
+// =============================================================================
+
+Object.assign(window, {
+  openResetModal,
+  closeResetModal,
+  resetEntireGame,
+  toggleLanguage,
+  toggleMute,
+  toggleTheme,
+  setStage,
+  setAppView,
+  openRulesModal,
+  closeRulesModal,
+  showCategoryModal,
+  closeCategoryModal,
+  openDiceFacesModal,
+  setDieFaceFromModal,
+  closeDiceFacesModal,
+  openRosterModal,
+  closeRosterModal,
+  deleteFromRoster,
+  setTargetCrystals,
+  setFirstPlayer,
+  changeAvatar,
+  changePlayerName,
+  addNewPlayer,
+  addPlayerFromRoster,
+  removePlayer,
+  rollAllDice,
+  rollSingleDie,
+  pickDie,
+  unpickDie,
+  proceedToStage3,
+  drawNewLetter,
+  startTimerAndScroll,
+  startStandaloneTimer,
+  pauseTimer,
+  resetStandaloneTimer,
+  setStandaloneDuration,
+  addTimerSecs,
+  proceedToScoring,
+  modifyCrystals,
+  nextRoundAction,
+  setSymbolsFilter,
+  setSymbolsSearch,
+  resetSymbolsFilter,
+  handlePWAInstallClick,
+  closeIOSInstallModal,
+  reinstallApp
+});
+
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  deferredInstallPrompt = e;
+  updatePWAInstallUI();
+});
+
+window.addEventListener('appinstalled', () => {
+  deferredInstallPrompt = null;
+  updatePWAInstallUI();
+});
+
+window.addEventListener('DOMContentLoaded', () => {
+  loadSettings();
+  syncPlaceholderPlayerNames(currentLang);
+  syncDeckLanguage(currentLang);
+  applyStaticTranslations();
+  setupTimerInterval();
+  wakeLock.request();
+
+  // Register vanilla Service Worker for offline PWA autonomy (works directly on GitHub Pages with no build step)
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker
+      .register('./sw.js', { scope: './' })
+      .then(registration => {
+        if (registration) {
+          registration.update().catch(() => {});
+        }
+      })
+      .catch(() => {});
+  }
+
+  // Sync initial sound and theme icons (vibration is always on by default)
+  const muteBtn = document.getElementById('mute-toggle-btn');
+  if (muteBtn) {
+    muteBtn.innerHTML = sounds.isMuted ? UI_ICONS.volumeX : UI_ICONS.volume2;
+    muteBtn.style.color = sounds.isMuted ? 'var(--rose-primary)' : '';
+  }
+
+  const themeBtn = document.getElementById('theme-toggle-btn');
+  if (themeBtn) {
+    const currentTheme = document.documentElement.getAttribute('data-theme');
+    themeBtn.innerHTML = currentTheme === 'dark' ? UI_ICONS.sun : UI_ICONS.moon;
+  }
+
+  updatePWAInstallUI();
+  renderApp();
+});

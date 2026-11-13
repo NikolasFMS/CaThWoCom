@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="ru" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>Ловлю на слове! — Настольная игра</title>
+  <meta name="description" content="Электронный помощник для настольной игры «Ловлю на слове!» (Стиль Жизни): броски кубиков с новыми иконками, песочные часы 90 сек, карточки букв, Wake Lock, звуки и вибрация, учет кристаллов за раунд.">
+  <meta property="og:title" content="Ловлю на слове! — Настольная игра">
+  <meta property="og:description" content="Электронный помощник для настольной игры «Ловлю на слове!» (Стиль Жизни): броски кубиков с новыми иконками, песочные часы 90 сек, карточки букв, Wake Lock, звуки и вибрация, учет кристаллов за раунд.">
+  <meta property="og:type" content="website">
+  <meta name="theme-color" content="#0d9488">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="На слове!">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="apple-touch-icon" href="./apple-touch-icon.png">
+  <link rel="icon" type="image/svg+xml" href="./icon.svg">
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+
+  <!-- App Header -->
+  <header class="app-header">
+    <div class="header-container">
+      <!-- Clickable Logo to trigger Reset modal -->
+      <button id="brand-reset-btn" class="brand-btn" onclick="openResetModal()" title="Нажмите для сброса или новой партии">
+        <div id="brand-badge" class="brand-badge">ЛС</div>
+        <div>
+          <span id="brand-title" class="brand-title">Ловлю на слове!</span>
+        </div>
+      </button>
+
+      <!-- Desktop Navigation -->
+      <nav class="header-nav" aria-label="Навигация">
+        <button id="nav-btn-game" class="nav-link active" onclick="setAppView('game')">Игра</button>
+        <button id="nav-btn-timer" class="nav-link" onclick="setAppView('standalone_timer')">Таймер</button>
+        <button id="nav-btn-symbols" class="nav-link" onclick="setAppView('symbols')">Символы</button>
+        <button id="nav-btn-rules" class="nav-link" onclick="openRulesModal()">Правила</button>
+      </nav>
+
+      <!-- Quick Action Icons -->
+      <div class="header-actions">
+        <!-- PWA Install Button (hidden automatically in standalone mode) -->
+        <button id="pwa-install-btn" class="btn-install-header" style="display: none;" onclick="handlePWAInstallClick()" title="Установить приложение на устройство">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/>
+          </svg>
+          <span id="pwa-install-label" class="install-btn-label">Установить</span>
+        </button>
+
+        <!-- Language Toggle (RU / EN) -->
+        <button id="lang-toggle-btn" class="icon-btn lang-toggle-btn" onclick="toggleLanguage()" title="Switch to English (Переключить на английский)">
+          <span id="lang-toggle-code">RU</span>
+        </button>
+
+        <!-- Sound Toggle -->
+        <button id="mute-toggle-btn" class="icon-btn" onclick="toggleMute()" title="Вкл/Выкл звук">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>
+          </svg>
+        </button>
+
+        <!-- Theme Toggle -->
+        <button id="theme-toggle-btn" class="icon-btn" onclick="toggleTheme()" title="Сменить тему">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Container -->
+  <main class="main-content">
+    <!-- 4-Stage Stepper Bar -->
+    <nav id="game-stepper-bar" class="stepper-bar" aria-label="Этапы игры">
+      <button id="step-stage_players" class="step-btn active" onclick="setStage('stage_players')">
+        <span id="step-label-players">1. Игроки</span>
+      </button>
+      <button id="step-stage_dice" class="step-btn" onclick="setStage('stage_dice')">
+        <span id="step-label-dice">2. Кубики</span>
+      </button>
+      <button id="step-stage_timer" class="step-btn" onclick="setStage('stage_timer')">
+        <span id="step-label-timer">3. Буква</span>
+      </button>
+      <button id="step-stage_scoring" class="step-btn" onclick="setStage('stage_scoring')">
+        <span id="step-label-scoring">4. Очки</span>
+      </button>
+    </nav>
+
+    <!-- Dynamic Container -->
+    <div id="stage-view-container" style="display: flex; flex-direction: column; gap: 0.75rem;">
+      <!-- Populated dynamically by app.js -->
+    </div>
+  </main>
+
+  <!-- Mobile Bottom Navigation -->
+  <nav class="bottom-nav">
+    <button id="bnav-game" class="bnav-item active" onclick="setAppView('game')">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="12" height="12" x="2" y="10" rx="2" ry="2"/><path d="m17.92 14 3.5-3.5a2.41 2.41 0 0 0 0-3.41l-4.5-4.5a2.41 2.41 0 0 0-3.41 0L10 6.08"/><circle cx="8" cy="16" r="1"/><circle cx="6" cy="14" r="1"/><circle cx="10" cy="18" r="1"/></svg>
+      <span id="bnav-label-game">Игра</span>
+    </button>
+    <button id="bnav-timer" class="bnav-item" onclick="setAppView('standalone_timer')">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+      <span id="bnav-label-timer">Таймер</span>
+    </button>
+    <button id="bnav-symbols" class="bnav-item" onclick="setAppView('symbols')">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="M9 21V9"/></svg>
+      <span id="bnav-label-symbols">Символы</span>
+    </button>
+    <button class="bnav-item" onclick="openRulesModal()">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg>
+      <span id="bnav-label-rules">Правила</span>
+    </button>
+  </nav>
+
+  <!-- Modal: Official Game Rules -->
+  <div id="rules-modal" class="modal-overlay" onclick="closeRulesModal()">
+    <div class="modal-box" onclick="event.stopPropagation()">
+      <div class="modal-header">
+        <h3 id="rules-modal-title" class="modal-title">Официальные правила игры</h3>
+        <button class="icon-btn" onclick="closeRulesModal()">✕</button>
+      </div>
+
+      <div style="font-size: 0.85rem; line-height: 1.6; display: flex; flex-direction: column; gap: 0.75rem;">
+        <h4 id="rules-goal-heading" style="font-size: 0.95rem; font-weight: 800; color: var(--teal-primary);">Цель игры</h4>
+        <p id="rules-goal-text">Первым набрать победные кристаллы (стандарт: 15 кристаллов), придумывая слова на заданную букву и ловя соперников на слове!</p>
+
+        <h4 id="rules-round-heading" style="font-size: 0.95rem; font-weight: 800; color: var(--teal-primary);">Ход раунда</h4>
+        <ol style="padding-left: 1.25rem;">
+          <li id="rules-round-li1"><strong>Бросок 6 кубиков:</strong> Первый игрок бросает все 6 кубиков и выбирает один символ. Далее игроки по очереди выбирают по одному кубику.</li>
+          <li id="rules-round-li2"><strong>Буква и 90 секунд:</strong> Открывается жетон с буквой раунда и запускается таймер. За 90 секунд игроки тайно записывают слова за ширмой.</li>
+          <li id="rules-round-li3"><strong>Сколько слов можно записать:</strong> Для своего символа игрок может записать не более <strong>3 слов</strong>. Для символов соперников можно записать суммарно столько слов, сколько игроков участвует в партии (например, при игре вчетвером — всего не более 4 слов; каждый игрок сам решает, записывать слова для одного или нескольких чужих символов).</li>
+          <li id="rules-round-li4"><strong>Ловля на слове:</strong> Игроки по очереди зачитывают свои слова. Если соперник записал такое же слово, он кричит «Поймал на слове!» и слово вычёркивается. За каждое уникальное слово даётся +1 кристалл 💎.</li>
+        </ol>
+
+        <h4 id="rules-composite-heading" style="font-size: 0.95rem; font-weight: 800; color: var(--teal-primary);">Составные жетоны букв</h4>
+        <p id="rules-composite-text">Если открылся жетон с несколькими буквами (например: <strong>Е, Ё, Ж</strong> или <strong>И, Й</strong> или <strong>Э, Ю, Я</strong>), игроки могут писать слова на любую из указанных букв!</p>
+      </div>
+
+      <div class="rules-footer-actions">
+        <div id="reinstall-status" class="reinstall-status" style="display: none;"></div>
+        <div style="display: flex; flex-wrap: wrap; gap: 8px;">
+          <button id="rules-install-btn" class="btn-secondary" style="display: none; flex: 1;" onclick="handlePWAInstallClick()">
+            Установить приложение
+          </button>
+          <button id="reinstall-app-btn" class="btn-secondary" style="flex: 1;" onclick="reinstallApp()">
+            Переустановить
+          </button>
+        </div>
+        <button id="rules-got-it-btn" class="btn-primary" onclick="closeRulesModal()">Понятно</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: iOS Install Guide -->
+  <div id="ios-install-modal" class="modal-overlay" onclick="closeIOSInstallModal()">
+    <div class="modal-box" onclick="event.stopPropagation()">
+      <div class="modal-header">
+        <h3 id="ios-modal-title" class="modal-title">Установка на iPhone / iPad</h3>
+        <button class="icon-btn" onclick="closeIOSInstallModal()">✕</button>
+      </div>
+      <div style="font-size: 0.85rem; line-height: 1.6; display: flex; flex-direction: column; gap: 0.5rem;">
+        <p id="ios-modal-intro">Чтобы приложение работало полностью автономно как отдельная программа:</p>
+        <ol style="padding-left: 1.25rem;">
+          <li id="ios-step-1">Нажмите кнопку <strong>«Поделиться»</strong> (квадрат со стрелкой вверх) на панели Safari.</li>
+          <li id="ios-step-2">Пролистайте меню вниз и выберите <strong>«На экран „Домой“»</strong>.</li>
+          <li id="ios-step-3">Нажмите <strong>«Добавить»</strong> в правом верхнем углу.</li>
+        </ol>
+      </div>
+      <button id="ios-got-it-btn" class="btn-primary" onclick="closeIOSInstallModal()">Понятно</button>
+    </div>
+  </div>
+
+  <!-- Modal: Symbol Info -->
+  <div id="symbol-modal" class="modal-overlay" onclick="closeCategoryModal()">
+    <div class="modal-box" onclick="event.stopPropagation()">
+      <div class="modal-header">
+        <h3 id="symbol-title" class="modal-title">Символ темы</h3>
+        <button class="icon-btn" onclick="closeCategoryModal()">✕</button>
+      </div>
+
+      <p id="symbol-desc" style="font-size: 0.85rem; color: var(--text-muted);"></p>
+
+      <div id="symbol-accept-wrap" class="symbol-accept-box" style="display: none;">
+        <div id="symbol-accept-heading" style="font-size: 0.75rem; font-weight: 900; color: var(--teal-hover); margin-bottom: 2px;">Что засчитывается:</div>
+        <p id="symbol-accept-text" style="font-size: 0.82rem; color: var(--text-main); line-height: 1.45;"></p>
+      </div>
+
+      <div>
+        <div id="symbol-examples-heading" style="font-size: 0.8rem; font-weight: 800; margin-bottom: 4px;">Примеры подходящих слов:</div>
+        <ul id="symbol-examples" style="font-size: 0.85rem; padding-left: 1.25rem; line-height: 1.6;"></ul>
+      </div>
+
+      <button id="symbol-close-btn" class="btn-primary" onclick="closeCategoryModal()">Закрыть</button>
+    </div>
+  </div>
+
+  <!-- Modal: All Faces Inspector -->
+  <div id="dice-faces-modal" class="modal-overlay" onclick="closeDiceFacesModal()">
+    <div class="modal-box" onclick="event.stopPropagation()">
+      <div class="modal-header">
+        <div>
+          <h3 id="dice-faces-title" class="modal-title">Кубик: Все грани</h3>
+          <p id="dice-faces-subtitle" style="font-size: 0.75rem; color: var(--text-muted); margin-top: 2px;">Выберите грань кубика</p>
+        </div>
+        <button class="icon-btn" onclick="closeDiceFacesModal()">✕</button>
+      </div>
+
+      <div id="dice-faces-grid" style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 0.5rem; max-height: 380px; overflow-y: auto;">
+        <!-- Populated dynamically -->
+      </div>
+
+      <button id="dice-faces-done-btn" class="btn-primary" onclick="closeDiceFacesModal()">Готово</button>
+    </div>
+  </div>
+
+  <!-- Modal: Past Players Roster -->
+  <div id="roster-modal" class="modal-overlay" onclick="closeRosterModal()">
+    <div class="modal-box" onclick="event.stopPropagation()">
+      <div class="modal-header">
+        <h3 id="roster-modal-title" class="modal-title">Сохранённые игроки</h3>
+        <button class="icon-btn" onclick="closeRosterModal()">✕</button>
+      </div>
+
+      <div id="roster-list" style="display: flex; flex-direction: column; gap: 0.5rem; max-height: 300px; overflow-y: auto;">
+        <!-- Populated dynamically -->
+      </div>
+
+      <button id="roster-close-btn" class="btn-primary" onclick="closeRosterModal()">Закрыть</button>
+    </div>
+  </div>
+
+  <!-- Modal: Reset Confirmation -->
+  <div id="reset-modal" class="modal-overlay" onclick="closeResetModal()">
+    <div class="modal-box" onclick="event.stopPropagation()">
+      <div class="modal-header">
+        <h3 id="reset-modal-title" class="modal-title">Сброс текущей партии?</h3>
+        <button class="icon-btn" onclick="closeResetModal()">✕</button>
+      </div>
+
+      <p id="reset-modal-body" style="font-size: 0.85rem; color: var(--text-muted); line-height: 1.5;">
+        Вы уверены, что хотите сбросить текущую партию? Все очки и выбранные кубики будут сброшены к начальным настройкам. Имена игроков не будут удалены.
+      </p>
+
+      <div style="display: flex; gap: 8px; justify-content: flex-end; margin-top: 8px;">
+        <button id="reset-cancel-btn" class="btn-primary" style="background: var(--bg-card-sub); color: var(--text-main);" onclick="closeResetModal()">
+          Отмена
+        </button>
+        <button id="reset-confirm-btn" class="btn-primary" style="background: var(--rose-primary);" onclick="resetEntireGame()">
+          Сбросить партию
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
