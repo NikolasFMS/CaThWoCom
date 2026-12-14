@@ -12,7 +12,7 @@ const SCOPE_SLUG = (() => {
 })();
 
 const CACHE_PREFIX = 'cathwocom-lovlyu-na-slove';
-const CACHE_NAME = `${CACHE_PREFIX}-v5-${SCOPE_SLUG}`;
+const CACHE_NAME = `${CACHE_PREFIX}-v7-${SCOPE_SLUG}`;
 
 const PRECACHE_URLS = [
   './',

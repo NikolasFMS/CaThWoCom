@@ -727,7 +727,8 @@ function setupReloadGuard() {
     }
 
     const backMap = {
-      stage_players: 'stage_home',
+      stage_setup: 'stage_home',
+      stage_players: 'stage_setup',
       stage_dice: gameState.roundNumber === 1 ? 'stage_players' : 'stage_home',
       stage_round_brief: 'stage_dice',
       stage_timer: 'stage_round_brief',
@@ -850,13 +851,15 @@ function createDefaultState(previousPlayers = null, startStage = 'stage_home') {
     timerSeconds: 90,
     timerDuration: 90,
     isTimerRunning: false,
-    winnerPlayerId: null
+    winnerPlayerId: null,
+    isFinished: false
   };
 }
 
 let appView = 'game'; // 'game' | 'standalone_timer' | 'symbols'
 let previousAppView = 'game';
 let transitionDirection = 'forward'; // 'forward' | 'back'
+let pendingNewMatch = false;
 
 // Animation flags (transient UI feedback)
 let rollingAllDice = false;
@@ -871,13 +874,24 @@ let gameState = (function load() {
     if (raw) {
       const parsed = JSON.parse(raw);
       if (parsed && parsed.version === 2 && Array.isArray(parsed.players) && Array.isArray(parsed.dice)) {
+        // Never restore an already-completed match as an unfinished saved game
+        if (parsed.isFinished || parsed.currentStage === 'stage_victory') {
+          const fresh = createDefaultState(parsed.players, 'stage_home');
+          if (parsed.targetCrystals) fresh.targetCrystals = parsed.targetCrystals;
+          if (parsed.timerDuration) {
+            fresh.timerDuration = parsed.timerDuration;
+            fresh.timerSeconds = parsed.timerDuration;
+          }
+          return fresh;
+        }
         parsed.dice.forEach(d => {
           d.availableCategoryIds = OFFICIAL_DICE_SIDES[d.id] || d.availableCategoryIds;
         });
-        const validStages = ['stage_home', 'stage_players', 'stage_dice', 'stage_round_brief', 'stage_timer', 'stage_scoring', 'stage_victory'];
+        const validStages = ['stage_home', 'stage_setup', 'stage_players', 'stage_dice', 'stage_round_brief', 'stage_timer', 'stage_scoring', 'stage_victory'];
         if (!validStages.includes(parsed.currentStage)) {
           parsed.currentStage = 'stage_home';
         }
+        parsed.isFinished = false;
         return parsed;
       }
     }
@@ -1036,7 +1050,12 @@ function setStage(stageId, direction = 'forward') {
   sounds.playClick();
   transitionDirection = direction;
   appView = 'game';
-  if (stageId !== 'stage_home') {
+  const playableStages = ['stage_dice', 'stage_round_brief', 'stage_timer', 'stage_scoring'];
+  if (stageId === 'stage_victory') {
+    gameState.isFinished = true;
+    gameState.resumeStage = null;
+  } else if (playableStages.includes(stageId)) {
+    gameState.isFinished = false;
     gameState.resumeStage = stageId;
   }
   if (stageId === 'stage_dice') {
@@ -1110,6 +1129,12 @@ function openSymbolsFromSettings() {
   const modal = document.getElementById('settings-modal');
   if (modal) modal.classList.remove('open');
   openUtilityView('symbols');
+}
+
+function openTimerFromSettings() {
+  const modal = document.getElementById('settings-modal');
+  if (modal) modal.classList.remove('open');
+  openUtilityView('standalone_timer');
 }
 
 function toggleMute() {
@@ -1199,6 +1224,8 @@ function applyStaticTranslations() {
   setText('settings-rules-desc', t.settingsRulesDesc);
   setText('settings-symbols-title', t.settingsSymbolsTitle);
   setText('settings-symbols-desc', t.settingsSymbolsDesc);
+  setText('settings-timer-title', t.settingsTimerTitle);
+  setText('settings-timer-desc', t.settingsTimerDesc);
   setText('settings-group-theme', t.settingsGroupTheme);
   setText('settings-theme-light', t.settingsThemeLight);
   setText('settings-theme-dark', t.settingsThemeDark);
@@ -1253,13 +1280,23 @@ function applyStaticTranslations() {
   setText('roster-modal-title', t.rosterTitle);
   setText('roster-close-btn', t.closeBtn);
 
-  setText('reset-modal-title', t.resetModalTitle);
-  setText('reset-modal-body', t.resetModalBody);
-  setText('reset-home-btn', t.resetHomeBtn);
-  setText('reset-confirm-btn', t.confirmResetBtn);
-  setText('reset-cancel-btn', t.cancelBtn);
+  setText('reset-modal-title', t.exitModalTitle);
+  setText('reset-modal-body', t.exitModalBodyActive);
+  setText('reset-cancel-btn', t.exitStayBtn);
+  setText('reset-exit-btn', t.exitConfirmBtn);
 
   updatePWAInstallUI();
+  syncBrandHeaderState();
+}
+
+function syncBrandHeaderState() {
+  const brandBtn = document.getElementById('brand-reset-btn');
+  if (!brandBtn) return;
+  const t = str();
+  const isHome = appView === 'game' && gameState.currentStage === 'stage_home';
+  brandBtn.classList.toggle('is-home', isHome);
+  brandBtn.setAttribute('title', isHome ? t.brandTitleHomeTooltip : t.brandTitleTooltip);
+  brandBtn.setAttribute('aria-disabled', isHome ? 'true' : 'false');
 }
 
 // =============================================================================
@@ -1269,6 +1306,7 @@ function applyStaticTranslations() {
 function renderApp() {
   const container = document.getElementById('stage-view-container');
   if (!container) return;
+  syncBrandHeaderState();
 
   if (appView === 'standalone_timer') {
     renderStandaloneTimer(container);
@@ -1282,6 +1320,9 @@ function renderApp() {
   switch (gameState.currentStage) {
     case 'stage_home':
       renderStageHome(container);
+      break;
+    case 'stage_setup':
+      renderStageSetup(container);
       break;
     case 'stage_players':
       renderStagePlayers(container);
@@ -1344,9 +1385,18 @@ function getHeroLogoSVG() {
   `;
 }
 
+function hasSavedParty() {
+  if (gameState.isFinished || gameState.currentStage === 'stage_victory') return false;
+  const playableStages = ['stage_dice', 'stage_round_brief', 'stage_timer', 'stage_scoring'];
+  if (gameState.resumeStage && playableStages.includes(gameState.resumeStage)) return true;
+  if (gameState.roundNumber > 1) return true;
+  if (gameState.players.some(p => (p.crystals || 0) > 0 || p.assignedCategoryId)) return true;
+  return false;
+}
+
 function renderStageHome(container) {
   const t = str();
-  const canResume = gameState.resumeStage && gameState.resumeStage !== 'stage_home' && gameState.resumeStage !== 'stage_players';
+  const canResume = hasSavedParty();
 
   container.innerHTML = `
     <div class="screen-root ${transitionDirection === 'back' ? 'anim-back' : ''}">
@@ -1356,61 +1406,75 @@ function renderStageHome(container) {
         <p class="home-tagline">${t.homeTagline}</p>
       </div>
 
-      <div class="setup-panel">
-        <div class="setup-row">
-          <span class="setup-label">${t.homeGoalLabel}</span>
-          <div class="segmented-group">
-            ${[10, 15, 20].map(n => `
-              <button class="seg-btn ${gameState.targetCrystals === n ? 'active' : ''}" onclick="setTargetCrystals(${n})">${n} 💎</button>
-            `).join('')}
-          </div>
-        </div>
-
-        <div class="setup-row">
-          <span class="setup-label">${t.homeTimerLabel}</span>
-          <div class="segmented-group">
-            ${[60, 90, 120].map(sec => `
-              <button class="seg-btn ${gameState.timerDuration === sec ? 'active' : ''}" onclick="setRoundDuration(${sec})">${sec}${t.secSuffix}</button>
-            `).join('')}
-          </div>
-        </div>
-      </div>
-
       <div class="home-actions-stack">
         ${canResume ? `
-          <button class="btn-primary btn-amber btn-block" onclick="resumeSavedGame()">
-            <span>${t.homeResumeCta(gameState.roundNumber)}</span>
+          <div class="saved-party-card">
+            <div class="saved-party-header">
+              <span class="saved-party-title">${t.homeSavedPartyTitle(gameState.roundNumber)}</span>
+              <button
+                class="btn-delete-party"
+                onclick="deleteSavedParty()"
+                title="${escapeAttrValue(t.homeDeletePartyTitle)}"
+                aria-label="${escapeAttrValue(t.homeDeletePartyTitle)}"
+              >
+                ${UI_ICONS.trash}
+              </button>
+            </div>
+            <div class="saved-party-players">
+              ${gameState.players.map(p => `
+                <span class="saved-party-chip">
+                  <span>${p.avatar}</span>
+                  <span>${escapeAttrValue(p.name)}</span>
+                  <span class="saved-party-score tabular">${p.crystals}💎</span>
+                </span>
+              `).join('')}
+            </div>
+            <button class="btn-primary btn-amber btn-block" onclick="resumeSavedGame()">
+              <span>${t.homeResumeBtn}</span>
+              ${UI_ICONS.arrowRight}
+            </button>
+          </div>
+
+          <button class="btn-secondary btn-block" onclick="startNewGameSetup()">
+            <span>${t.homeNewGameBtn}</span>
             ${UI_ICONS.arrowRight}
           </button>
-          <button class="btn-secondary btn-block" onclick="setStage('stage_players', 'forward')">
-            ${UI_ICONS.users}
-            <span>${t.homeStartCta}</span>
-          </button>
         ` : `
-          <button class="btn-primary btn-block" onclick="setStage('stage_players', 'forward')">
-            <span>${t.homeStartCta}</span>
+          <button class="btn-primary btn-block home-start-btn" onclick="startNewGameSetup()">
+            <span>${t.homeStartGameCta}</span>
             ${UI_ICONS.arrowRight}
           </button>
         `}
-
-        <div class="home-tools-row">
-          <button class="btn-secondary" onclick="openUtilityView('standalone_timer')">
-            ${UI_ICONS.clock}
-            <span>${t.homeToolTimer}</span>
-          </button>
-          <button class="btn-secondary" onclick="openUtilityView('symbols')">
-            ${UI_ICONS.layers}
-            <span>${t.homeToolSymbols}</span>
-          </button>
-        </div>
       </div>
     </div>
   `;
 }
 
 function resumeSavedGame() {
+  pendingNewMatch = false;
   const target = gameState.resumeStage || 'stage_dice';
   setStage(target, 'forward');
+}
+
+function startNewGameSetup() {
+  pendingNewMatch = true;
+  setStage('stage_setup', 'forward');
+}
+
+function deleteSavedParty() {
+  sounds.playClick();
+  pendingNewMatch = false;
+  lastVictorySoundKey = null;
+  const savedTarget = gameState.targetCrystals;
+  const savedDuration = gameState.timerDuration;
+  gameState = createDefaultState(gameState.players, 'stage_home');
+  gameState.targetCrystals = savedTarget;
+  gameState.timerDuration = savedDuration;
+  gameState.timerSeconds = savedDuration;
+  gameState.resumeStage = null;
+  saveState();
+  showToast(str().homePartyDeletedToast);
+  renderApp();
 }
 
 function setTargetCrystals(num) {
@@ -1431,15 +1495,21 @@ function setRoundDuration(secs) {
 }
 
 // =============================================================================
-// 11. SCREEN 2: PLAYERS SETUP (Fits 2–6 Players Cleanly on One Screen)
+// 10B. SCREEN 2: MATCH SETTINGS (Target Crystals & Round Duration)
 // =============================================================================
 
-function renderStagePlayers(container) {
+function renderStageSetup(container) {
   const t = str();
-  const past = loadPastPlayers();
-  const currentNames = new Set(gameState.players.map(p => p.name.trim().toLowerCase()));
-  const unselectedPast = past.filter(p => !currentNames.has(p.name.trim().toLowerCase()));
-  const canQuickAdd = unselectedPast.length > 0 && (gameState.players.length < 6 || gameState.players.some(p => isPlaceholderPlayerName(p.name)));
+  const goalOptions = [
+    { val: 10, label: '10 💎', sub: t.setupGoalFast },
+    { val: 15, label: '15 💎', sub: t.setupGoalStd },
+    { val: 20, label: '20 💎', sub: t.setupGoalLong }
+  ];
+  const timerOptions = [
+    { val: 60, label: `60${t.secSuffix}`, sub: t.setupTimerFast },
+    { val: 90, label: `90${t.secSuffix}`, sub: t.setupTimerStd },
+    { val: 120, label: `120${t.secSuffix}`, sub: t.setupTimerRelax }
+  ];
 
   container.innerHTML = `
     <div class="screen-root ${transitionDirection === 'back' ? 'anim-back' : ''}">
@@ -1448,33 +1518,74 @@ function renderStagePlayers(container) {
           <button class="btn-back-circle" onclick="setStage('stage_home', 'back')" title="${t.backBtn}" aria-label="${t.backBtn}">
             ${UI_ICONS.arrowLeft}
           </button>
-          <div>
-            <h2 class="screen-title">${t.stagePlayersTitle(gameState.players.length)}</h2>
-            <div class="screen-subtitle">${t.stagePlayersHint}</div>
+          <div class="screen-title-stack">
+            <h2 class="screen-title">${t.setupScreenTitle}</h2>
+            <div class="screen-subtitle">${t.setupScreenSub}</div>
           </div>
-        </div>
-
-        <div style="display: flex; align-items: center; gap: 6px; flex-shrink: 0;">
-          ${past.length > 0 ? `
-            <button class="btn-secondary btn-compact" onclick="openRosterModal()">${t.savedBtn}</button>
-          ` : ''}
-          ${gameState.players.length < 6 ? `
-            <button class="btn-primary btn-compact" onclick="addNewPlayer()">${t.addPlayerBtn}</button>
-          ` : ''}
         </div>
       </div>
 
-      ${canQuickAdd ? `
-        <div class="quick-roster-strip">
-          ${unselectedPast.slice(0, 8).map(p => `
-            <button class="quick-roster-chip" onclick="addPlayerFromRoster('${escapeAttrValue(p.name)}', '${escapeAttrValue(p.avatar)}', '${escapeAttrValue(p.color)}')">
-              <span>${p.avatar}</span>
-              <span>${escapeAttrValue(p.name)}</span>
-              <span style="color: var(--teal); font-weight: 900;">+</span>
-            </button>
-          `).join('')}
+      <div class="setup-cards-stack">
+        <div class="setup-option-card">
+          <div class="setup-card-heading">${t.homeGoalLabel}</div>
+          <div class="setup-choice-grid">
+            ${goalOptions.map(opt => `
+              <button class="setup-choice-btn ${gameState.targetCrystals === opt.val ? 'active' : ''}" onclick="setTargetCrystals(${opt.val})">
+                <span class="setup-choice-val">${opt.label}</span>
+                <span class="setup-choice-sub">${opt.sub}</span>
+              </button>
+            `).join('')}
+          </div>
         </div>
-      ` : ''}
+
+        <div class="setup-option-card">
+          <div class="setup-card-heading">${t.homeTimerLabel}</div>
+          <div class="setup-choice-grid">
+            ${timerOptions.map(opt => `
+              <button class="setup-choice-btn ${gameState.timerDuration === opt.val ? 'active' : ''}" onclick="setRoundDuration(${opt.val})">
+                <span class="setup-choice-val tabular">${opt.label}</span>
+                <span class="setup-choice-sub">${opt.sub}</span>
+              </button>
+            `).join('')}
+          </div>
+        </div>
+      </div>
+
+      <div class="screen-footer">
+        <button class="btn-primary btn-block" onclick="setStage('stage_players', 'forward')">
+          ${UI_ICONS.users}
+          <span>${t.setupNextPlayersCta}</span>
+          ${UI_ICONS.arrowRight}
+        </button>
+      </div>
+    </div>
+  `;
+}
+
+// =============================================================================
+// 11. SCREEN 3: PLAYERS SETUP (Fits 2–6 Players Cleanly on One Screen)
+// =============================================================================
+
+function renderStagePlayers(container) {
+  const t = str();
+  const past = loadPastPlayers();
+  const canAddMore = gameState.players.length < 6;
+  const hasSavedRoster = past.length > 0;
+
+  container.innerHTML = `
+    <div class="screen-root ${transitionDirection === 'back' ? 'anim-back' : ''}">
+      <div class="screen-header-row">
+        <div class="screen-title-group">
+          <button class="btn-back-circle" onclick="setStage('stage_setup', 'back')" title="${t.backBtn}" aria-label="${t.backBtn}">
+            ${UI_ICONS.arrowLeft}
+          </button>
+          <div class="screen-title-stack">
+            <h2 class="screen-title">${t.stagePlayersTitle}</h2>
+            <div class="screen-subtitle">${t.stagePlayersHint}</div>
+          </div>
+        </div>
+        <span class="screen-count-badge tabular">${t.stagePlayersCount(gameState.players.length)}</span>
+      </div>
 
       <div class="players-list-shell">
         ${gameState.players.map((p, idx) => `
@@ -1491,7 +1602,11 @@ function renderStagePlayers(container) {
               placeholder="${escapeAttrValue(t.playerPlaceholder)}"
               maxlength="24"
             >
-            <button class="btn-first-toggle ${idx === gameState.activeFirstPlayerIndex ? 'active' : ''}" onclick="setFirstPlayer(${idx})">
+            <button
+              class="btn-first-toggle ${idx === gameState.activeFirstPlayerIndex ? 'active' : ''}"
+              onclick="setFirstPlayer(${idx})"
+              title="${escapeAttrValue(t.firstPlayerTitle)}"
+            >
               ${idx === gameState.activeFirstPlayerIndex ? t.firstBadge : t.makeFirstBtn}
             </button>
             ${gameState.players.length > 2 ? `
@@ -1501,8 +1616,25 @@ function renderStagePlayers(container) {
         `).join('')}
       </div>
 
+      ${(canAddMore || hasSavedRoster) ? `
+        <div class="players-toolbar-row">
+          ${canAddMore ? `
+            <button class="btn-secondary players-tool-btn" onclick="addNewPlayer()">
+              ${UI_ICONS.plus}
+              <span>${t.addPlayerBtn}</span>
+            </button>
+          ` : ''}
+          ${hasSavedRoster ? `
+            <button class="btn-secondary players-tool-btn" onclick="openRosterModal()">
+              ${UI_ICONS.users}
+              <span>${t.savedPlayersBtn(past.length)}</span>
+            </button>
+          ` : ''}
+        </div>
+      ` : ''}
+
       <div class="screen-footer">
-        <button class="btn-primary btn-block" onclick="setStage('stage_dice', 'forward')">
+        <button class="btn-primary btn-block" onclick="startMatchFromPlayers()">
           ${UI_ICONS.dices}
           <span>${t.toDiceCta}</span>
           ${UI_ICONS.arrowRight}
@@ -1510,6 +1642,30 @@ function renderStagePlayers(container) {
       </div>
     </div>
   `;
+}
+
+function startMatchFromPlayers() {
+  savePlayersToRoster(gameState.players);
+  if (pendingNewMatch) {
+    pendingNewMatch = false;
+    lastVictorySoundKey = null;
+    gameState.isFinished = false;
+    gameState.roundNumber = 1;
+    gameState.currentLetterTile = null;
+    gameState.deck = shuffle(getLetterDeckTemplate());
+    gameState.discardPile = [];
+    gameState.timerSeconds = gameState.timerDuration;
+    gameState.isTimerRunning = false;
+    gameState.winnerPlayerId = null;
+    gameState.players.forEach(p => {
+      p.crystals = 0;
+      p.roundCrystals = 0;
+      p.assignedCategoryId = null;
+    });
+    gameState.dice = createDefaultDice();
+    rollingAllDice = true;
+  }
+  setStage('stage_dice', 'forward');
 }
 
 function setFirstPlayer(idx) {
@@ -1623,13 +1779,12 @@ function renderStageDice(container) {
             <button class="btn-back-circle" style="width: 34px; height: 34px;" onclick="setStage('stage_players', 'back')" title="${t.backBtn}" aria-label="${t.backBtn}">
               ${UI_ICONS.arrowLeft}
             </button>
-          ` : `<span style="font-size: 0.78rem; font-weight: 900; color: var(--teal-ink); white-space: nowrap;">${t.roundChip(gameState.roundNumber)}</span>`}
+          ` : `<span class="round-short-badge tabular">${t.roundShortChip(gameState.roundNumber)}</span>`}
 
           ${!allPicked && currentPicker ? `
-            <span class="picker-turn-label">${t.pickingLabel}:</span>
             <span class="picker-player-tag" style="background-color: ${currentPicker.color};">
-              <span>${currentPicker.avatar}</span>
-              <span style="overflow: hidden; text-overflow: ellipsis;">${escapeAttrValue(currentPicker.name)}</span>
+              <span class="picker-avatar">${currentPicker.avatar}</span>
+              <span class="picker-name">${escapeAttrValue(currentPicker.name)}</span>
             </span>
           ` : `
             <span class="all-picked-text">
@@ -1661,12 +1816,6 @@ function renderStageDice(container) {
             >
               <div class="die-top-bar">
                 <span class="die-index tabular">№${die.id}</span>
-                ${assignedP ? `
-                  <span class="die-owner-chip" style="background-color: ${assignedP.color};" title="${escapeAttrValue(assignedP.name)}">
-                    <span>${assignedP.avatar}</span>
-                    <span style="overflow: hidden; text-overflow: ellipsis;">${escapeAttrValue(assignedP.name)}</span>
-                  </span>
-                ` : ''}
                 <div class="die-mini-actions">
                   ${!assignedP ? `
                     <button class="die-mini-btn" onclick="event.stopPropagation(); rollSingleDie(${die.id})" title="${t.rerollDieTitle}" aria-label="${t.rerollDieTitle}">
@@ -1693,7 +1842,15 @@ function renderStageDice(container) {
                 ${isSelectable ? `
                   <button class="btn-die-pick" onclick="event.stopPropagation(); pickDie(${die.id})">${t.pickBtn}</button>
                 ` : assignedP ? `
-                  <button class="btn-die-unpick" onclick="event.stopPropagation(); unpickDie(${die.id})">${t.unpickBtn}</button>
+                  <button
+                    class="btn-die-owner"
+                    style="background-color: ${assignedP.color};"
+                    onclick="event.stopPropagation(); unpickDie(${die.id})"
+                    title="${escapeAttrValue(t.unpickBtn)}"
+                  >
+                    <span class="btn-die-owner-label">${assignedP.avatar} ${escapeAttrValue(assignedP.name)}</span>
+                    <span class="btn-die-owner-x" aria-hidden="true">✕</span>
+                  </button>
                 ` : `
                   <div class="die-free-slot">${t.freeDie}</div>
                 `}
@@ -1810,11 +1967,12 @@ function renderStageRoundBrief(container) {
           <button class="btn-back-circle" onclick="setStage('stage_dice', 'back')" title="${t.backBtn}" aria-label="${t.backBtn}">
             ${UI_ICONS.arrowLeft}
           </button>
-          <div>
+          <div class="screen-title-stack">
             <h2 class="screen-title">${t.briefTitle(gameState.roundNumber)}</h2>
+            <div class="screen-subtitle">${t.briefSubtitle}</div>
           </div>
         </div>
-        <span style="font-size: 0.74rem; font-weight: 800; color: var(--text-muted);" class="tabular">${t.deckCount(gameState.deck.length)}</span>
+        <span class="screen-count-badge tabular">${t.deckCount(gameState.deck.length)}</span>
       </div>
 
       <div class="letter-reveal-card" onclick="drawNewLetter()">
@@ -1931,14 +2089,11 @@ function renderStageTimer(container) {
         </div>
 
         <div class="timer-controls-col">
-          <div style="font-size: 0.72rem; font-weight: 800; color: ${isDone ? 'var(--rose)' : 'var(--text-muted)'};">
-            ${isDone ? t.timerDoneLabel : t.tabletopLimitsHint(gameState.players.length)}
-          </div>
           <div class="timer-controls-row">
             ${!gameState.isTimerRunning ? `
               <button class="btn-primary btn-compact" onclick="resumeRoundTimer()">
                 ${UI_ICONS.play}
-                <span>${isDone ? `${gameState.timerDuration}${t.secSuffix}` : t.startBtn}</span>
+                <span>${isDone ? t.restartBtn : t.startBtn}</span>
               </button>
             ` : `
               <button class="btn-secondary btn-compact" onclick="pauseTimer()">
@@ -1949,6 +2104,10 @@ function renderStageTimer(container) {
             <button class="btn-secondary btn-compact" onclick="addTimerSecs(15)">${t.add15sBtn}</button>
           </div>
         </div>
+      </div>
+
+      <div class="brief-limits-banner ${isDone ? 'done' : ''}">
+        ${isDone ? t.timerDoneLabel : t.tabletopLimitsHint(gameState.players.length)}
       </div>
 
       <div class="tabletop-topics-grid">
@@ -2100,8 +2259,11 @@ function renderStageScoring(container) {
       </div>
 
       <div class="scoring-hint-line">
-        <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${t.scoringTurnHint(firstPlayer.avatar, escapeAttrValue(firstPlayer.name))}</span>
-        <button class="icon-btn" style="width: 30px; height: 30px;" onclick="openRulesModal()" aria-label="${t.settingsRulesTitle}">${UI_ICONS.help}</button>
+        <div class="scoring-hint-texts">
+          <div class="scoring-hint-primary">${t.scoringTurnTitle(firstPlayer.avatar, escapeAttrValue(firstPlayer.name))}</div>
+          <div class="scoring-hint-sub">${t.scoringTurnSub}</div>
+        </div>
+        <button class="icon-btn" style="width: 32px; height: 32px;" onclick="openRulesModal()" aria-label="${t.settingsRulesTitle}">${UI_ICONS.help}</button>
       </div>
 
       <div class="scoring-grid ${compact2Col ? 'compact-2col' : ''}">
@@ -2117,27 +2279,42 @@ function renderStageScoring(container) {
               <div class="score-card-top">
                 <div class="score-player-info">
                   <span class="score-avatar">${p.avatar}</span>
-                  <div style="min-width: 0;">
+                  <div class="score-player-meta">
                     <div class="score-name">${escapeAttrValue(p.name)}</div>
                     <div class="score-topic">${cat ? cat.shortName : t.noTopic}</div>
                   </div>
                 </div>
 
-                <div class="score-mod-btns">
-                  <button class="btn-gem-step" onclick="modifyCrystals('${p.id}', -1)" ${p.crystals <= 0 ? 'disabled' : ''} aria-label="-1">
-                    ${UI_ICONS.minus}
-                  </button>
-                  <button class="btn-gem-step plus" onclick="modifyCrystals('${p.id}', 1)" title="${t.addCrystalTitle}" aria-label="+1">
-                    ${UI_ICONS.plus}
-                  </button>
-                </div>
+                ${!compact2Col ? `
+                  <div class="score-mod-btns">
+                    <button class="btn-gem-step" onclick="modifyCrystals('${p.id}', -1)" ${p.crystals <= 0 ? 'disabled' : ''} aria-label="-1">
+                      ${UI_ICONS.minus}
+                    </button>
+                    <button class="btn-gem-step plus" onclick="modifyCrystals('${p.id}', 1)" title="${t.addCrystalTitle}" aria-label="+1">
+                      ${UI_ICONS.plus}
+                    </button>
+                  </div>
+                ` : ''}
               </div>
 
               <div class="score-controls-row">
                 <div class="score-numbers">
-                  <span class="score-total-val tabular">${p.crystals} / ${gameState.targetCrystals} 💎</span>
-                  <span class="score-round-delta tabular">${roundCrystals > 0 ? `+${roundCrystals}` : '0'}</span>
+                  <span class="score-total-val tabular">${p.crystals}/${gameState.targetCrystals} 💎</span>
+                  ${roundCrystals > 0 ? `
+                    <span class="score-round-delta tabular">${compact2Col ? `+${roundCrystals}` : t.roundDeltaLabel(roundCrystals)}</span>
+                  ` : ''}
                 </div>
+
+                ${compact2Col ? `
+                  <div class="score-mod-btns">
+                    <button class="btn-gem-step" onclick="modifyCrystals('${p.id}', -1)" ${p.crystals <= 0 ? 'disabled' : ''} aria-label="-1">
+                      ${UI_ICONS.minus}
+                    </button>
+                    <button class="btn-gem-step plus" onclick="modifyCrystals('${p.id}', 1)" title="${t.addCrystalTitle}" aria-label="+1">
+                      ${UI_ICONS.plus}
+                    </button>
+                  </div>
+                ` : ''}
               </div>
 
               <div class="score-bar-track">
@@ -2251,7 +2428,7 @@ function renderStageVictory(container) {
             <div style="display: flex; align-items: center; gap: 9px; min-width: 0;">
               <span class="tabular" style="font-weight: 900; color: var(--text-muted); width: 20px;">#${idx + 1}</span>
               <span style="font-size: 1.25rem;">${p.avatar}</span>
-              <span style="font-size: 0.9rem; font-weight: 900; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${escapeAttrValue(p.name)}</span>
+              <span style="font-size: 0.9rem; font-weight: 900; line-height: 1.2; overflow-wrap: anywhere;">${escapeAttrValue(p.name)}</span>
             </div>
             <span class="tabular" style="font-size: 0.92rem; font-weight: 900; color: var(--amber-ink);">${p.crystals} 💎</span>
           </div>
@@ -2262,7 +2439,7 @@ function renderStageVictory(container) {
         <button class="btn-primary btn-block" onclick="resetEntireGame()">
           <span>${t.playAgainSameBtn}</span>
         </button>
-        <button class="btn-secondary btn-block" onclick="goToHomeFromModal()">
+        <button class="btn-secondary btn-block" onclick="clearFinishedAndGoHome()">
           <span>${t.backHomeBtn}</span>
         </button>
       </div>
@@ -2337,7 +2514,7 @@ function renderStandaloneTimer(container) {
           ${!gameState.isTimerRunning ? `
             <button class="btn-primary btn-block" onclick="startStandaloneTimer()">
               ${UI_ICONS.play}
-              <span>${gameState.timerSeconds === 0 ? `${gameState.timerDuration}${t.secSuffix}` : t.startBtn}</span>
+              <span>${gameState.timerSeconds === 0 ? t.restartBtn : t.startBtn}</span>
             </button>
           ` : `
             <button class="btn-secondary btn-block" onclick="pauseTimer()">
@@ -2400,7 +2577,7 @@ function renderSymbolsResults() {
                   ${renderCategoryIcon(c, 26)}
                 </div>
                 <div style="min-width: 0; flex: 1;">
-                  <div style="font-size: 0.82rem; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${c.name}</div>
+                  <div class="symbol-lib-name">${c.name}</div>
                   <div style="font-size: 0.72rem; color: var(--teal-ink); font-weight: 700;">${c.shortName}</div>
                 </div>
               </button>
@@ -2615,14 +2792,14 @@ function openRosterModal(silent = false) {
           <div style="display: flex; align-items: center; gap: 9px; min-width: 0;">
             <span style="font-size: 1.25rem;">${p.avatar}</span>
             <div style="min-width: 0;">
-              <div style="font-size: 0.84rem; font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${escapeAttrValue(p.name)}</div>
+              <div style="font-size: 0.84rem; font-weight: 800; line-height: 1.2; overflow-wrap: anywhere;">${escapeAttrValue(p.name)}</div>
               <div style="font-size: 0.68rem; color: var(--text-muted);">${isAlreadyIn ? t.rosterAlreadyIn : t.rosterSaved}</div>
             </div>
           </div>
           <div style="display: flex; align-items: center; gap: 4px; flex-shrink: 0;">
             ${!isAlreadyIn && (gameState.players.length < 6 || gameState.players.some(player => isPlaceholderPlayerName(player.name))) ? `
               <button class="btn-primary btn-compact" onclick="addPlayerFromRoster('${escapeAttrValue(p.name)}', '${escapeAttrValue(p.avatar)}', '${escapeAttrValue(p.color)}'); openRosterModal(true);">
-                ${t.addPlayerBtn}
+                ${t.rosterAddBtn}
               </button>
             ` : ''}
             <button class="btn-del-player" onclick="deleteFromRoster('${escapeAttrValue(p.name)}')" title="${t.removeBtnTitle}">${UI_ICONS.trash}</button>
@@ -2647,7 +2824,23 @@ function closeRosterModal() {
 }
 
 function openResetModal() {
+  // Never trigger Exit confirmation on the Main Screen
+  if (appView === 'game' && gameState.currentStage === 'stage_home') return;
+
   sounds.playClick();
+  const t = str();
+  const playableStages = ['stage_dice', 'stage_round_brief', 'stage_timer', 'stage_scoring'];
+  const isMidGame = appView === 'game' && playableStages.includes(gameState.currentStage);
+
+  const titleEl = document.getElementById('reset-modal-title');
+  const bodyEl = document.getElementById('reset-modal-body');
+  const stayEl = document.getElementById('reset-cancel-btn');
+  const exitEl = document.getElementById('reset-exit-btn');
+  if (titleEl) titleEl.textContent = t.exitModalTitle;
+  if (bodyEl) bodyEl.textContent = isMidGame ? t.exitModalBodyActive : t.exitModalBodySimple;
+  if (stayEl) stayEl.textContent = t.exitStayBtn;
+  if (exitEl) exitEl.textContent = t.exitConfirmBtn;
+
   document.getElementById('reset-modal')?.classList.add('open');
 }
 
@@ -2656,9 +2849,32 @@ function closeResetModal() {
   document.getElementById('reset-modal')?.classList.remove('open');
 }
 
-function goToHomeFromModal() {
-  closeResetModal();
-  if (gameState.currentStage !== 'stage_home') {
+function clearFinishedAndGoHome() {
+  sounds.playClick();
+  pendingNewMatch = false;
+  lastVictorySoundKey = null;
+  const savedTarget = gameState.targetCrystals;
+  const savedDuration = gameState.timerDuration;
+  gameState = createDefaultState(gameState.players, 'stage_home');
+  gameState.targetCrystals = savedTarget;
+  gameState.timerDuration = savedDuration;
+  gameState.timerSeconds = savedDuration;
+  gameState.resumeStage = null;
+  gameState.isFinished = false;
+  saveState();
+  appView = 'game';
+  transitionDirection = 'back';
+  renderApp();
+}
+
+function confirmExitToHome() {
+  document.getElementById('reset-modal')?.classList.remove('open');
+  if (gameState.isFinished || gameState.currentStage === 'stage_victory') {
+    clearFinishedAndGoHome();
+    return;
+  }
+  const playableStages = ['stage_dice', 'stage_round_brief', 'stage_timer', 'stage_scoring'];
+  if (appView === 'game' && playableStages.includes(gameState.currentStage)) {
     gameState.resumeStage = gameState.currentStage;
   }
   gameState.isTimerRunning = false;
@@ -2667,15 +2883,18 @@ function goToHomeFromModal() {
 
 function resetEntireGame() {
   sounds.playClick();
+  pendingNewMatch = true;
   lastVictorySoundKey = null;
   const savedTarget = gameState.targetCrystals;
   const savedDuration = gameState.timerDuration;
-  gameState = createDefaultState(gameState.players, 'stage_players');
+  gameState = createDefaultState(gameState.players, 'stage_setup');
   gameState.targetCrystals = savedTarget;
   gameState.timerDuration = savedDuration;
   gameState.timerSeconds = savedDuration;
+  gameState.resumeStage = null;
+  gameState.isFinished = false;
   saveState();
-  closeResetModal();
+  document.getElementById('reset-modal')?.classList.remove('open');
   appView = 'game';
   transitionDirection = 'forward';
   renderApp();
@@ -2837,12 +3056,14 @@ async function reinstallApp() {
 Object.assign(window, {
   openResetModal,
   closeResetModal,
-  goToHomeFromModal,
+  confirmExitToHome,
+  clearFinishedAndGoHome,
   resetEntireGame,
   openSettingsModal,
   closeSettingsModal,
   openRulesFromSettings,
   openSymbolsFromSettings,
+  openTimerFromSettings,
   toggleLanguage,
   toggleMute,
   toggleVibration,
@@ -2853,6 +3074,9 @@ Object.assign(window, {
   openUtilityView,
   exitUtilityView,
   resumeSavedGame,
+  startNewGameSetup,
+  deleteSavedParty,
+  startMatchFromPlayers,
   setRoundDuration,
   openRulesModal,
   closeRulesModal,
