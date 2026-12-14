@@ -4,252 +4,369 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>Ловлю на слове! — Настольная игра</title>
-  <meta name="description" content="Электронный помощник для настольной игры «Ловлю на слове!» (Стиль Жизни): броски кубиков с новыми иконками, песочные часы 90 сек, карточки букв, Wake Lock, звуки и вибрация, учет кристаллов за раунд.">
+  <meta name="description" content="Электронный помощник для настольной игры «Ловлю на слове!» (Стиль Жизни): броски кубиков, таймер 90 сек, карточки букв, Wake Lock, звуки и вибрация, учёт кристаллов.">
   <meta property="og:title" content="Ловлю на слове! — Настольная игра">
-  <meta property="og:description" content="Электронный помощник для настольной игры «Ловлю на слове!» (Стиль Жизни): броски кубиков с новыми иконками, песочные часы 90 сек, карточки букв, Wake Lock, звуки и вибрация, учет кристаллов за раунд.">
+  <meta property="og:description" content="Электронный помощник для настольной игры «Ловлю на слове!» (Стиль Жизни): броски кубиков, таймер 90 сек, карточки букв, Wake Lock, звуки и вибрация, учёт кристаллов.">
   <meta property="og:type" content="website">
-  <meta name="theme-color" content="#0d9488">
+  <meta id="meta-theme-color" name="theme-color" content="#f4f6f4">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="На слове!">
+  <meta name="format-detection" content="telephone=no">
   <link rel="manifest" href="./manifest.webmanifest">
-  <link rel="apple-touch-icon" href="./apple-touch-icon.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
   <link rel="icon" type="image/svg+xml" href="./icon.svg">
   <link rel="stylesheet" href="./style.css">
 </head>
 <body>
 
-  <!-- App Header -->
+  <!-- Minimal Game Header: ONLY Logo (Exit/Reset Modal), Language Switch, Settings -->
   <header class="app-header">
     <div class="header-container">
-      <!-- Clickable Logo to trigger Reset modal -->
-      <button id="brand-reset-btn" class="brand-btn" onclick="openResetModal()" title="Нажмите для сброса или новой партии">
-        <div id="brand-badge" class="brand-badge">ЛС</div>
-        <div>
-          <span id="brand-title" class="brand-title">Ловлю на слове!</span>
-        </div>
+      <button id="brand-reset-btn" class="brand-btn" onclick="openResetModal()" title="Меню выхода и сброса партии">
+        <span class="brand-emblem" aria-hidden="true">
+          <svg viewBox="0 0 64 64" width="34" height="34">
+            <defs>
+              <linearGradient id="hdrBg" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#19C7B5"/>
+                <stop offset="100%" stop-color="#0A5C56"/>
+              </linearGradient>
+              <linearGradient id="hdrGem" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#FEF08A"/>
+                <stop offset="55%" stop-color="#F59E0B"/>
+                <stop offset="100%" stop-color="#D97706"/>
+              </linearGradient>
+            </defs>
+            <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#hdrBg)"/>
+            <g transform="rotate(-7 32 32)">
+              <path d="M16 14 h32 a7 7 0 0 1 7 7 v19 a7 7 0 0 1 -7 7 h-17 l-8 6 c-1.5 1.1 -3.5 0 -3.5 -1.9 v-4.1 h-3.5 a7 7 0 0 1 -7 -7 v-19 a7 7 0 0 1 7 -7 z" fill="#FFFFFF"/>
+              <circle cx="17.5" cy="21" r="2" fill="#0D9488" fill-opacity="0.28"/>
+              <circle cx="46.5" cy="21" r="2" fill="#0D9488" fill-opacity="0.28"/>
+              <circle cx="17.5" cy="40" r="2" fill="#0D9488" fill-opacity="0.28"/>
+              <circle cx="46.5" cy="40" r="2" fill="#0D9488" fill-opacity="0.28"/>
+              <polygon points="25,24 39,24 43,30 32,42 21,30" fill="url(#hdrGem)"/>
+              <polygon points="28,24 36,24 36,30 28,30" fill="#FEF9C3" fill-opacity="0.65"/>
+            </g>
+            <path d="M53 9 L54.5 13 L58.5 14.5 L54.5 16 L53 20 L51.5 16 L47.5 14.5 L51.5 13 Z" fill="#FEF08A"/>
+          </svg>
+        </span>
+        <span id="brand-title" class="brand-title">Ловлю на слове!</span>
       </button>
 
-      <!-- Desktop Navigation -->
-      <nav class="header-nav" aria-label="Навигация">
-        <button id="nav-btn-game" class="nav-link active" onclick="setAppView('game')">Игра</button>
-        <button id="nav-btn-timer" class="nav-link" onclick="setAppView('standalone_timer')">Таймер</button>
-        <button id="nav-btn-symbols" class="nav-link" onclick="setAppView('symbols')">Символы</button>
-        <button id="nav-btn-rules" class="nav-link" onclick="openRulesModal()">Правила</button>
-      </nav>
-
-      <!-- Quick Action Icons -->
       <div class="header-actions">
-        <!-- PWA Install Button (hidden automatically in standalone mode) -->
-        <button id="pwa-install-btn" class="btn-install-header" style="display: none;" onclick="handlePWAInstallClick()" title="Установить приложение на устройство">
-          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/>
-          </svg>
-          <span id="pwa-install-label" class="install-btn-label">Установить</span>
-        </button>
-
-        <!-- Language Toggle (RU / EN) -->
-        <button id="lang-toggle-btn" class="icon-btn lang-toggle-btn" onclick="toggleLanguage()" title="Switch to English (Переключить на английский)">
+        <button id="lang-toggle-btn" class="header-pill-btn" onclick="toggleLanguage()" title="Switch to English">
           <span id="lang-toggle-code">RU</span>
         </button>
 
-        <!-- Sound Toggle -->
-        <button id="mute-toggle-btn" class="icon-btn" onclick="toggleMute()" title="Вкл/Выкл звук">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>
-          </svg>
-        </button>
-
-        <!-- Theme Toggle -->
-        <button id="theme-toggle-btn" class="icon-btn" onclick="toggleTheme()" title="Сменить тему">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>
+        <button id="settings-open-btn" class="header-icon-btn" onclick="openSettingsModal()" title="Настройки" aria-label="Настройки">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3"/>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
           </svg>
         </button>
       </div>
     </div>
   </header>
 
-  <!-- Main Container -->
-  <main class="main-content">
-    <!-- 4-Stage Stepper Bar -->
-    <nav id="game-stepper-bar" class="stepper-bar" aria-label="Этапы игры">
-      <button id="step-stage_players" class="step-btn active" onclick="setStage('stage_players')">
-        <span id="step-label-players">1. Игроки</span>
-      </button>
-      <button id="step-stage_dice" class="step-btn" onclick="setStage('stage_dice')">
-        <span id="step-label-dice">2. Кубики</span>
-      </button>
-      <button id="step-stage_timer" class="step-btn" onclick="setStage('stage_timer')">
-        <span id="step-label-timer">3. Буква</span>
-      </button>
-      <button id="step-stage_scoring" class="step-btn" onclick="setStage('stage_scoring')">
-        <span id="step-label-scoring">4. Очки</span>
-      </button>
-    </nav>
-
-    <!-- Dynamic Container -->
-    <div id="stage-view-container" style="display: flex; flex-direction: column; gap: 0.75rem;">
+  <!-- Single-Viewport Sequential Game Shell (Zero persistent nav bars) -->
+  <main class="main-shell">
+    <div id="stage-view-container" class="stage-viewport">
       <!-- Populated dynamically by app.js -->
     </div>
   </main>
 
-  <!-- Mobile Bottom Navigation -->
-  <nav class="bottom-nav">
-    <button id="bnav-game" class="bnav-item active" onclick="setAppView('game')">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="12" height="12" x="2" y="10" rx="2" ry="2"/><path d="m17.92 14 3.5-3.5a2.41 2.41 0 0 0 0-3.41l-4.5-4.5a2.41 2.41 0 0 0-3.41 0L10 6.08"/><circle cx="8" cy="16" r="1"/><circle cx="6" cy="14" r="1"/><circle cx="10" cy="18" r="1"/></svg>
-      <span id="bnav-label-game">Игра</span>
-    </button>
-    <button id="bnav-timer" class="bnav-item" onclick="setAppView('standalone_timer')">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-      <span id="bnav-label-timer">Таймер</span>
-    </button>
-    <button id="bnav-symbols" class="bnav-item" onclick="setAppView('symbols')">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="M9 21V9"/></svg>
-      <span id="bnav-label-symbols">Символы</span>
-    </button>
-    <button class="bnav-item" onclick="openRulesModal()">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg>
-      <span id="bnav-label-rules">Правила</span>
-    </button>
-  </nav>
+  <!-- Subtle Floating Toast -->
+  <div id="app-toast" class="app-toast" role="status" aria-live="polite"></div>
 
-  <!-- Modal: Official Game Rules -->
-  <div id="rules-modal" class="modal-overlay" onclick="closeRulesModal()">
-    <div class="modal-box" onclick="event.stopPropagation()">
+  <!-- Modal: Settings (Окно настроек) -->
+  <div id="settings-modal" class="modal-overlay" onclick="closeSettingsModal()">
+    <div class="modal-box modal-sheet" onclick="event.stopPropagation()">
+      <div class="sheet-handle" aria-hidden="true"></div>
       <div class="modal-header">
-        <h3 id="rules-modal-title" class="modal-title">Официальные правила игры</h3>
-        <button class="icon-btn" onclick="closeRulesModal()">✕</button>
+        <h3 id="settings-modal-title" class="modal-title">Настройки</h3>
+        <button class="icon-btn" onclick="closeSettingsModal()" aria-label="Закрыть">✕</button>
       </div>
 
-      <div style="font-size: 0.85rem; line-height: 1.6; display: flex; flex-direction: column; gap: 0.75rem;">
-        <h4 id="rules-goal-heading" style="font-size: 0.95rem; font-weight: 800; color: var(--teal-primary);">Цель игры</h4>
-        <p id="rules-goal-text">Первым набрать победные кристаллы (стандарт: 15 кристаллов), придумывая слова на заданную букву и ловя соперников на слове!</p>
+      <div class="settings-body">
+        <!-- Section: Rules & Reference -->
+        <div class="settings-group">
+          <div id="settings-group-guide" class="settings-group-label">Игра и справка</div>
+          <div class="settings-card">
+            <button class="settings-action-row" onclick="openRulesFromSettings()">
+              <span class="settings-row-left">
+                <span class="settings-row-icon">
+                  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
+                </span>
+                <span class="settings-row-texts">
+                  <span id="settings-rules-title" class="settings-row-title">Правила игры</span>
+                  <span id="settings-rules-desc" class="settings-row-sub">Ход раунда, лимиты слов и кристаллы</span>
+                </span>
+              </span>
+              <span class="settings-chevron">›</span>
+            </button>
 
-        <h4 id="rules-round-heading" style="font-size: 0.95rem; font-weight: 800; color: var(--teal-primary);">Ход раунда</h4>
-        <ol style="padding-left: 1.25rem;">
-          <li id="rules-round-li1"><strong>Бросок 6 кубиков:</strong> Первый игрок бросает все 6 кубиков и выбирает один символ. Далее игроки по очереди выбирают по одному кубику.</li>
-          <li id="rules-round-li2"><strong>Буква и 90 секунд:</strong> Открывается жетон с буквой раунда и запускается таймер. За 90 секунд игроки тайно записывают слова за ширмой.</li>
-          <li id="rules-round-li3"><strong>Сколько слов можно записать:</strong> Для своего символа игрок может записать не более <strong>3 слов</strong>. Для символов соперников можно записать суммарно столько слов, сколько игроков участвует в партии (например, при игре вчетвером — всего не более 4 слов; каждый игрок сам решает, записывать слова для одного или нескольких чужих символов).</li>
-          <li id="rules-round-li4"><strong>Ловля на слове:</strong> Игроки по очереди зачитывают свои слова. Если соперник записал такое же слово, он кричит «Поймал на слове!» и слово вычёркивается. За каждое уникальное слово даётся +1 кристалл 💎.</li>
-        </ol>
-
-        <h4 id="rules-composite-heading" style="font-size: 0.95rem; font-weight: 800; color: var(--teal-primary);">Составные жетоны букв</h4>
-        <p id="rules-composite-text">Если открылся жетон с несколькими буквами (например: <strong>Е, Ё, Ж</strong> или <strong>И, Й</strong> или <strong>Э, Ю, Я</strong>), игроки могут писать слова на любую из указанных букв!</p>
-      </div>
-
-      <div class="rules-footer-actions">
-        <div id="reinstall-status" class="reinstall-status" style="display: none;"></div>
-        <div style="display: flex; flex-wrap: wrap; gap: 8px;">
-          <button id="rules-install-btn" class="btn-secondary" style="display: none; flex: 1;" onclick="handlePWAInstallClick()">
-            Установить приложение
-          </button>
-          <button id="reinstall-app-btn" class="btn-secondary" style="flex: 1;" onclick="reinstallApp()">
-            Переустановить
-          </button>
+            <button class="settings-action-row" onclick="openSymbolsFromSettings()">
+              <span class="settings-row-left">
+                <span class="settings-row-icon">
+                  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="M9 21V9"/></svg>
+                </span>
+                <span class="settings-row-texts">
+                  <span id="settings-symbols-title" class="settings-row-title">Справочник 192 тем</span>
+                  <span id="settings-symbols-desc" class="settings-row-sub">Все 6 кубиков с примерами слов</span>
+                </span>
+              </span>
+              <span class="settings-chevron">›</span>
+            </button>
+          </div>
         </div>
-        <button id="rules-got-it-btn" class="btn-primary" onclick="closeRulesModal()">Понятно</button>
+
+        <!-- Section: Appearance -->
+        <div class="settings-group">
+          <div id="settings-group-theme" class="settings-group-label">Оформление</div>
+          <div class="theme-segmented" role="group">
+            <button id="theme-opt-light" class="theme-seg-btn" onclick="setThemeMode('light')">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>
+              <span id="settings-theme-light">Светлая</span>
+            </button>
+            <button id="theme-opt-dark" class="theme-seg-btn" onclick="setThemeMode('dark')">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+              <span id="settings-theme-dark">Тёмная</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Section: Sound, Haptics, Wake Lock, Reload Guard -->
+        <div class="settings-group">
+          <div id="settings-group-prefs" class="settings-group-label">Комфорт и защита</div>
+          <div class="settings-card">
+            <div class="settings-toggle-row" onclick="toggleMute()">
+              <div class="settings-row-left">
+                <span class="settings-row-icon">
+                  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+                </span>
+                <div class="settings-row-texts">
+                  <span id="settings-sound-title" class="settings-row-title">Звуковые эффекты</span>
+                  <span id="settings-sound-desc" class="settings-row-sub">Бросок кубиков, гонг таймера и кристаллы</span>
+                </div>
+              </div>
+              <button id="switch-sound" class="toggle-switch" role="switch" aria-checked="true" type="button" onclick="event.stopPropagation(); toggleMute()">
+                <span class="toggle-thumb"></span>
+              </button>
+            </div>
+
+            <div class="settings-toggle-row" onclick="toggleVibration()">
+              <div class="settings-row-left">
+                <span class="settings-row-icon">
+                  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m2 8 2 2-2 2 2 2-2 2"/><path d="m22 8-2 2 2 2-2 2 2 2"/><rect width="8" height="14" x="8" y="5" rx="1"/></svg>
+                </span>
+                <div class="settings-row-texts">
+                  <span id="settings-haptics-title" class="settings-row-title">Тактильная отдача</span>
+                  <span id="settings-haptics-desc" class="settings-row-sub">Вибрация при нажатиях и окончании времени</span>
+                </div>
+              </div>
+              <button id="switch-vibration" class="toggle-switch" role="switch" aria-checked="true" type="button" onclick="event.stopPropagation(); toggleVibration()">
+                <span class="toggle-thumb"></span>
+              </button>
+            </div>
+
+            <div class="settings-toggle-row" onclick="toggleWakeLock()">
+              <div class="settings-row-left">
+                <span class="settings-row-icon">
+                  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/></svg>
+                </span>
+                <div class="settings-row-texts">
+                  <span id="settings-wakelock-title" class="settings-row-title">Экран всегда включён</span>
+                  <span id="settings-wakelock-desc" class="settings-row-sub">Не гаснет во время раунда (Wake Lock)</span>
+                </div>
+              </div>
+              <button id="switch-wakelock" class="toggle-switch" role="switch" aria-checked="true" type="button" onclick="event.stopPropagation(); toggleWakeLock()">
+                <span class="toggle-thumb"></span>
+              </button>
+            </div>
+
+            <div class="settings-toggle-row" onclick="toggleReloadGuard()">
+              <div class="settings-row-left">
+                <span class="settings-row-icon">
+                  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                </span>
+                <div class="settings-row-texts">
+                  <span id="settings-guard-title" class="settings-row-title">Защита от перезагрузки</span>
+                  <span id="settings-guard-desc" class="settings-row-sub">Блокирует случайное обновление и свайп назад</span>
+                </div>
+              </div>
+              <button id="switch-guard" class="toggle-switch" role="switch" aria-checked="true" type="button" onclick="event.stopPropagation(); toggleReloadGuard()">
+                <span class="toggle-thumb"></span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Section: Offline PWA Install & Safe Reinstall -->
+        <div class="settings-group">
+          <div id="settings-group-pwa" class="settings-group-label">Автономная работа и установка</div>
+          <div class="settings-card settings-pwa-card">
+            <div id="pwa-status-line" class="pwa-status-line">Работает офлайн без интернета</div>
+
+            <div class="settings-pwa-actions">
+              <button id="settings-install-btn" class="btn-primary btn-block" onclick="handlePWAInstallClick()">
+                <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/>
+                </svg>
+                <span id="settings-install-label">Установить на устройство</span>
+              </button>
+
+              <button id="reinstall-app-btn" class="btn-secondary btn-block" onclick="reinstallApp()">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 21h5v-5"/>
+                </svg>
+                <span id="settings-reinstall-label">Переустановить (сохранения останутся)</span>
+              </button>
+            </div>
+
+            <div id="reinstall-status" class="reinstall-status" style="display: none;"></div>
+            <p id="settings-isolation-note" class="settings-footnote">
+              Кэш и сохранения изолированы только для этой игры — другие приложения на GitHub Pages не затрагиваются.
+            </p>
+          </div>
+        </div>
       </div>
     </div>
   </div>
 
-  <!-- Modal: iOS Install Guide -->
+  <!-- Modal: Official Game Rules -->
+  <div id="rules-modal" class="modal-overlay" onclick="closeRulesModal()">
+    <div class="modal-box modal-sheet" onclick="event.stopPropagation()">
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <div class="modal-header">
+        <h3 id="rules-modal-title" class="modal-title">Официальные правила игры</h3>
+        <button class="icon-btn" onclick="closeRulesModal()" aria-label="Закрыть">✕</button>
+      </div>
+
+      <div class="rules-content">
+        <h4 id="rules-goal-heading" class="rules-heading">Цель игры</h4>
+        <p id="rules-goal-text">Первым набрать победные кристаллы (стандарт: 15 кристаллов), придумывая слова на заданную букву и ловя соперников на слове!</p>
+
+        <h4 id="rules-round-heading" class="rules-heading">Ход раунда</h4>
+        <ol class="rules-list">
+          <li id="rules-round-li1"><strong>Бросок 6 кубиков:</strong> Первый игрок бросает все 6 кубиков и выбирает один символ. Далее игроки по очереди выбирают по одному кубику.</li>
+          <li id="rules-round-li2"><strong>Буква и 90 секунд:</strong> Открывается жетон с буквой раунда и запускается таймер. За 90 секунд игроки тайно записывают слова за ширмой.</li>
+          <li id="rules-round-li3"><strong>Сколько слов можно записать:</strong> Для своего символа игрок может записать не более <strong>3 слов</strong>. Для символов соперников можно записать суммарно столько слов, сколько игроков участвует в партии.</li>
+          <li id="rules-round-li4"><strong>Ловля на слове:</strong> Игроки по очереди зачитывают свои слова. Если соперник записал такое же слово, он кричит «Поймал на слове!» и слово вычёркивается. За каждое уникальное слово даётся +1 кристалл 💎.</li>
+        </ol>
+
+        <h4 id="rules-composite-heading" class="rules-heading">Составные жетоны букв</h4>
+        <p id="rules-composite-text">Если открылся жетон с несколькими буквами (например: <strong>Е, Ё, Ж</strong> или <strong>И, Й</strong> или <strong>Э, Ю, Я</strong>), игроки могут писать слова на любую из указанных букв!</p>
+      </div>
+
+      <button id="rules-got-it-btn" class="btn-primary btn-block" onclick="closeRulesModal()">Понятно</button>
+    </div>
+  </div>
+
+  <!-- Modal: Device Install Guide (iOS Safari / Android / Desktop) -->
   <div id="ios-install-modal" class="modal-overlay" onclick="closeIOSInstallModal()">
-    <div class="modal-box" onclick="event.stopPropagation()">
+    <div class="modal-box modal-sheet" onclick="event.stopPropagation()">
+      <div class="sheet-handle" aria-hidden="true"></div>
       <div class="modal-header">
         <h3 id="ios-modal-title" class="modal-title">Установка на iPhone / iPad</h3>
-        <button class="icon-btn" onclick="closeIOSInstallModal()">✕</button>
+        <button class="icon-btn" onclick="closeIOSInstallModal()" aria-label="Закрыть">✕</button>
       </div>
-      <div style="font-size: 0.85rem; line-height: 1.6; display: flex; flex-direction: column; gap: 0.5rem;">
-        <p id="ios-modal-intro">Чтобы приложение работало полностью автономно как отдельная программа:</p>
-        <ol style="padding-left: 1.25rem;">
+      <div class="rules-content">
+        <p id="ios-modal-intro">Чтобы приложение работало полностью автономно без интернета как отдельная игра:</p>
+        <ol class="rules-list">
           <li id="ios-step-1">Нажмите кнопку <strong>«Поделиться»</strong> (квадрат со стрелкой вверх) на панели Safari.</li>
           <li id="ios-step-2">Пролистайте меню вниз и выберите <strong>«На экран „Домой“»</strong>.</li>
           <li id="ios-step-3">Нажмите <strong>«Добавить»</strong> в правом верхнем углу.</li>
         </ol>
       </div>
-      <button id="ios-got-it-btn" class="btn-primary" onclick="closeIOSInstallModal()">Понятно</button>
+      <button id="ios-got-it-btn" class="btn-primary btn-block" onclick="closeIOSInstallModal()">Понятно</button>
     </div>
   </div>
 
   <!-- Modal: Symbol Info -->
   <div id="symbol-modal" class="modal-overlay" onclick="closeCategoryModal()">
-    <div class="modal-box" onclick="event.stopPropagation()">
+    <div class="modal-box modal-sheet" onclick="event.stopPropagation()">
+      <div class="sheet-handle" aria-hidden="true"></div>
       <div class="modal-header">
         <h3 id="symbol-title" class="modal-title">Символ темы</h3>
-        <button class="icon-btn" onclick="closeCategoryModal()">✕</button>
+        <button class="icon-btn" onclick="closeCategoryModal()" aria-label="Закрыть">✕</button>
       </div>
 
-      <p id="symbol-desc" style="font-size: 0.85rem; color: var(--text-muted);"></p>
+      <p id="symbol-desc" class="modal-muted-text"></p>
 
       <div id="symbol-accept-wrap" class="symbol-accept-box" style="display: none;">
-        <div id="symbol-accept-heading" style="font-size: 0.75rem; font-weight: 900; color: var(--teal-hover); margin-bottom: 2px;">Что засчитывается:</div>
-        <p id="symbol-accept-text" style="font-size: 0.82rem; color: var(--text-main); line-height: 1.45;"></p>
+        <div id="symbol-accept-heading" class="symbol-accept-title">Что засчитывается:</div>
+        <p id="symbol-accept-text" class="symbol-accept-body"></p>
       </div>
 
       <div>
-        <div id="symbol-examples-heading" style="font-size: 0.8rem; font-weight: 800; margin-bottom: 4px;">Примеры подходящих слов:</div>
-        <ul id="symbol-examples" style="font-size: 0.85rem; padding-left: 1.25rem; line-height: 1.6;"></ul>
+        <div id="symbol-examples-heading" class="symbol-examples-title">Примеры подходящих слов:</div>
+        <ul id="symbol-examples" class="symbol-examples-list"></ul>
       </div>
 
-      <button id="symbol-close-btn" class="btn-primary" onclick="closeCategoryModal()">Закрыть</button>
+      <button id="symbol-close-btn" class="btn-primary btn-block" onclick="closeCategoryModal()">Закрыть</button>
     </div>
   </div>
 
   <!-- Modal: All Faces Inspector -->
   <div id="dice-faces-modal" class="modal-overlay" onclick="closeDiceFacesModal()">
-    <div class="modal-box" onclick="event.stopPropagation()">
+    <div class="modal-box modal-sheet" onclick="event.stopPropagation()">
+      <div class="sheet-handle" aria-hidden="true"></div>
       <div class="modal-header">
         <div>
           <h3 id="dice-faces-title" class="modal-title">Кубик: Все грани</h3>
-          <p id="dice-faces-subtitle" style="font-size: 0.75rem; color: var(--text-muted); margin-top: 2px;">Выберите грань кубика</p>
+          <p id="dice-faces-subtitle" class="modal-sub-caption">Выберите грань кубика</p>
         </div>
-        <button class="icon-btn" onclick="closeDiceFacesModal()">✕</button>
+        <button class="icon-btn" onclick="closeDiceFacesModal()" aria-label="Закрыть">✕</button>
       </div>
 
-      <div id="dice-faces-grid" style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 0.5rem; max-height: 380px; overflow-y: auto;">
+      <div id="dice-faces-grid" class="faces-grid">
         <!-- Populated dynamically -->
       </div>
 
-      <button id="dice-faces-done-btn" class="btn-primary" onclick="closeDiceFacesModal()">Готово</button>
+      <button id="dice-faces-done-btn" class="btn-primary btn-block" onclick="closeDiceFacesModal()">Готово</button>
     </div>
   </div>
 
   <!-- Modal: Past Players Roster -->
   <div id="roster-modal" class="modal-overlay" onclick="closeRosterModal()">
-    <div class="modal-box" onclick="event.stopPropagation()">
+    <div class="modal-box modal-sheet" onclick="event.stopPropagation()">
+      <div class="sheet-handle" aria-hidden="true"></div>
       <div class="modal-header">
         <h3 id="roster-modal-title" class="modal-title">Сохранённые игроки</h3>
-        <button class="icon-btn" onclick="closeRosterModal()">✕</button>
+        <button class="icon-btn" onclick="closeRosterModal()" aria-label="Закрыть">✕</button>
       </div>
 
-      <div id="roster-list" style="display: flex; flex-direction: column; gap: 0.5rem; max-height: 300px; overflow-y: auto;">
+      <div id="roster-list" class="roster-list">
         <!-- Populated dynamically -->
       </div>
 
-      <button id="roster-close-btn" class="btn-primary" onclick="closeRosterModal()">Закрыть</button>
+      <button id="roster-close-btn" class="btn-primary btn-block" onclick="closeRosterModal()">Закрыть</button>
     </div>
   </div>
 
-  <!-- Modal: Reset Confirmation -->
+  <!-- Modal: Exit / Reset Party (Triggered by Logo) -->
   <div id="reset-modal" class="modal-overlay" onclick="closeResetModal()">
-    <div class="modal-box" onclick="event.stopPropagation()">
+    <div class="modal-box modal-sheet" onclick="event.stopPropagation()">
+      <div class="sheet-handle" aria-hidden="true"></div>
       <div class="modal-header">
-        <h3 id="reset-modal-title" class="modal-title">Сброс текущей партии?</h3>
-        <button class="icon-btn" onclick="closeResetModal()">✕</button>
+        <h3 id="reset-modal-title" class="modal-title">Выход из партии</h3>
+        <button class="icon-btn" onclick="closeResetModal()" aria-label="Закрыть">✕</button>
       </div>
 
-      <p id="reset-modal-body" style="font-size: 0.85rem; color: var(--text-muted); line-height: 1.5;">
-        Вы уверены, что хотите сбросить текущую партию? Все очки и выбранные кубики будут сброшены к начальным настройкам. Имена игроков не будут удалены.
+      <p id="reset-modal-body" class="modal-muted-text">
+        Вы можете вернуться на главный экран (партия сохранится) или начать новую игру с нуля. Имена игроков не удаляются.
       </p>
 
-      <div style="display: flex; gap: 8px; justify-content: flex-end; margin-top: 8px;">
-        <button id="reset-cancel-btn" class="btn-primary" style="background: var(--bg-card-sub); color: var(--text-main);" onclick="closeResetModal()">
-          Отмена
+      <div class="exit-modal-actions">
+        <button id="reset-home-btn" class="btn-secondary btn-block" onclick="goToHomeFromModal()">
+          На главный экран (сохранить прогресс)
         </button>
-        <button id="reset-confirm-btn" class="btn-primary" style="background: var(--rose-primary);" onclick="resetEntireGame()">
-          Сбросить партию
+        <button id="reset-confirm-btn" class="btn-danger btn-block" onclick="resetEntireGame()">
+          Начать новую партию (сбросить очки)
+        </button>
+        <button id="reset-cancel-btn" class="btn-ghost btn-block" onclick="closeResetModal()">
+          Продолжить игру
         </button>
       </div>
     </div>

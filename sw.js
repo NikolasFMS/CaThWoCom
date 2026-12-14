@@ -1,4 +1,18 @@
-const CACHE_NAME = 'cathwocom-lovlyu-na-slove-v4';
+/**
+ * Scoped Offline Service Worker for «Ловлю на слове!»
+ * Safe for multi-app GitHub Pages hosting: isolates cache names & fetch handling strictly to this app's scope.
+ */
+const SCOPE_SLUG = (() => {
+  try {
+    const p = new URL(self.registration.scope).pathname;
+    return p.replace(/[^a-z0-9]/gi, '_').replace(/^_+|_+$/g, '') || 'root';
+  } catch (_) {
+    return 'root';
+  }
+})();
+
+const CACHE_PREFIX = 'cathwocom-lovlyu-na-slove';
+const CACHE_NAME = `${CACHE_PREFIX}-v5-${SCOPE_SLUG}`;
 
 const PRECACHE_URLS = [
   './',
@@ -53,7 +67,13 @@ self.addEventListener('activate', (event) => {
       .then((keys) =>
         Promise.all(
           keys
-            .filter((key) => key.startsWith('cathwocom-lovlyu-na-slove') && key !== CACHE_NAME)
+            .filter((key) => {
+              if (key === CACHE_NAME) return false;
+              // Delete ONLY previous caches belonging strictly to THIS app + scope (or legacy v4 of this exact app)
+              const isSameAppScope = key.startsWith(`${CACHE_PREFIX}-`) && key.endsWith(`-${SCOPE_SLUG}`);
+              const isLegacyExact = key === `${CACHE_PREFIX}-v4` || key === `${CACHE_PREFIX}-v3`;
+              return isSameAppScope || isLegacyExact;
+            })
             .map((key) => caches.delete(key))
         )
       )
@@ -80,25 +100,29 @@ self.addEventListener('fetch', (event) => {
           return response;
         })
         .catch(() =>
-          caches.match(request).then((cached) => cached || caches.match('./index.html') || caches.match('./'))
+          caches.open(CACHE_NAME).then((cache) =>
+            cache.match(request).then((cached) => cached || cache.match('./index.html') || cache.match('./'))
+          )
         )
     );
     return;
   }
 
   event.respondWith(
-    caches.match(request).then((cached) => {
-      const networkFetch = fetch(request)
-        .then((response) => {
-          if (response && response.ok && response.type === 'basic') {
-            const copy = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
-          }
-          return response;
-        })
-        .catch(() => cached);
+    caches.open(CACHE_NAME).then((cache) =>
+      cache.match(request).then((cached) => {
+        const networkFetch = fetch(request)
+          .then((response) => {
+            if (response && response.ok && response.type === 'basic') {
+              const copy = response.clone();
+              cache.put(request, copy);
+            }
+            return response;
+          })
+          .catch(() => cached);
 
-      return cached || networkFetch;
-    })
+        return cached || networkFetch;
+      })
+    )
   );
 });

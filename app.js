@@ -50,6 +50,7 @@ const UI_ICONS = {
   info: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>`,
   layers: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 12.5-9.17 4.16a2 2 0 0 1-1.66 0L2 12.5"/><path d="m22 17.5-9.17 4.16a2 2 0 0 1-1.66 0L2 17.5"/></svg>`,
   arrowRight: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>`,
+  arrowLeft: `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5"/><path d="m12 19-7-7 7-7"/></svg>`,
   play: `<svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>`,
   pause: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.5"><rect width="4" height="16" x="6" y="4"/><rect width="4" height="16" x="14" y="4"/></svg>`,
   trash: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>`,
@@ -618,34 +619,141 @@ class SoundEngine {
 const sounds = new SoundEngine();
 
 // =============================================================================
-// 5. SCREEN WAKE LOCK ENGINE
+// 5. SCREEN WAKE LOCK & ACCIDENTAL RELOAD GUARD
 // =============================================================================
 
 class WakeLockManager {
   constructor() {
     this.sentinel = null;
+    this.enabled = true;
     if (typeof window !== 'undefined') {
       document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'visible') this.request();
+        if (document.visibilityState === 'visible' && this.enabled) {
+          this.request();
+        }
       });
+      // Re-acquire on first user gesture (required by iOS Safari)
+      const unlockOnce = () => {
+        if (this.enabled) this.request();
+        window.removeEventListener('pointerdown', unlockOnce);
+      };
+      window.addEventListener('pointerdown', unlockOnce, { passive: true });
+    }
+  }
+
+  isSupported() {
+    return typeof navigator !== 'undefined' && 'wakeLock' in navigator;
+  }
+
+  async setEnabled(flag) {
+    this.enabled = !!flag;
+    if (this.enabled) {
+      await this.request();
+    } else {
+      await this.release();
     }
   }
 
   async request() {
-    if (typeof navigator === 'undefined' || !('wakeLock' in navigator)) return;
+    if (!this.enabled || !this.isSupported()) return false;
     try {
-      if (this.sentinel && !this.sentinel.released) return;
+      if (this.sentinel && !this.sentinel.released) return true;
       this.sentinel = await navigator.wakeLock.request('screen');
       this.sentinel.addEventListener('release', () => { this.sentinel = null; });
+      return true;
     } catch (e) {
       this.sentinel = null;
+      return false;
     }
   }
+
+  async release() {
+    try {
+      if (this.sentinel && !this.sentinel.released) {
+        await this.sentinel.release();
+      }
+    } catch (e) {}
+    this.sentinel = null;
+  }
 }
+
 const wakeLock = new WakeLockManager();
 
+let reloadGuardEnabled = true;
+let isIntentionalReload = false;
+let lastBackGuardPressAt = 0;
+
+function hasActiveGameProgress() {
+  if (!gameState) return false;
+  if (gameState.currentStage !== 'stage_home' && gameState.currentStage !== 'stage_players') return true;
+  if (gameState.roundNumber > 1) return true;
+  return gameState.players.some(p => (p.crystals || 0) > 0);
+}
+
+function setupReloadGuard() {
+  window.addEventListener('beforeunload', (e) => {
+    if (!reloadGuardEnabled || isIntentionalReload) return;
+    if (hasActiveGameProgress()) {
+      e.preventDefault();
+      e.returnValue = '';
+      return '';
+    }
+  });
+
+  try {
+    window.history.replaceState({ appGuard: true, guardBase: true }, '');
+    window.history.pushState({ appGuard: true }, '');
+  } catch (e) {}
+
+  window.addEventListener('popstate', () => {
+    // Close any open modal first
+    const openModals = ['ios-install-modal', 'rules-modal', 'symbol-modal', 'dice-faces-modal', 'roster-modal', 'reset-modal', 'settings-modal'];
+    for (const id of openModals) {
+      const el = document.getElementById(id);
+      if (el && el.classList.contains('open')) {
+        el.classList.remove('open');
+        try { window.history.pushState({ appGuard: true }, ''); } catch (e) {}
+        return;
+      }
+    }
+
+    if (!reloadGuardEnabled) return;
+
+    // Navigate back inside sequential screens instead of leaving the app
+    if (appView !== 'game') {
+      exitUtilityView();
+      try { window.history.pushState({ appGuard: true }, ''); } catch (e) {}
+      return;
+    }
+
+    const backMap = {
+      stage_players: 'stage_home',
+      stage_dice: gameState.roundNumber === 1 ? 'stage_players' : 'stage_home',
+      stage_round_brief: 'stage_dice',
+      stage_timer: 'stage_round_brief',
+      stage_scoring: 'stage_timer',
+      stage_victory: 'stage_scoring'
+    };
+
+    const prevStage = backMap[gameState.currentStage];
+    if (prevStage) {
+      setStage(prevStage, 'back');
+      try { window.history.pushState({ appGuard: true }, ''); } catch (e) {}
+      return;
+    }
+
+    // On Home screen, require double back press to exit
+    const now = Date.now();
+    if (now - lastBackGuardPressAt > 2600) {
+      lastBackGuardPressAt = now;
+      showToast(str().toastBackGuard);
+      try { window.history.pushState({ appGuard: true }, ''); } catch (e) {}
+    }
+  });
+}
+
 // =============================================================================
-// 6. GAME STATE & ROSTER (ISOLATED LOCAL STORAGE)
+// 6. GAME STATE, ROSTER & SETTINGS (ISOLATED LOCAL STORAGE FOR GITHUB PAGES)
 // =============================================================================
 
 function shuffle(array) {
@@ -710,7 +818,7 @@ function syncDeckLanguage(targetLang = currentLang) {
   }
 }
 
-function createDefaultState(previousPlayers = null) {
+function createDefaultState(previousPlayers = null, startStage = 'stage_home') {
   const players = Array.isArray(previousPlayers) && previousPlayers.length >= 2
     ? previousPlayers.slice(0, 6).map((p, index) => ({
       id: p.id || 'p' + (index + 1),
@@ -729,7 +837,8 @@ function createDefaultState(previousPlayers = null) {
 
   return {
     version: 2,
-    currentStage: 'stage_players',
+    currentStage: startStage,
+    resumeStage: null,
     roundNumber: 1,
     targetCrystals: 15,
     activeFirstPlayerIndex: 0,
@@ -746,23 +855,36 @@ function createDefaultState(previousPlayers = null) {
 }
 
 let appView = 'game'; // 'game' | 'standalone_timer' | 'symbols'
+let previousAppView = 'game';
+let transitionDirection = 'forward'; // 'forward' | 'back'
+
+// Animation flags (transient UI feedback)
+let rollingAllDice = false;
+let rollingSingleDieId = null;
+let justPickedDieId = null;
+let letterFlipPending = false;
+let lastVictorySoundKey = null;
+
 let gameState = (function load() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem(LEGACY_STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
       if (parsed && parsed.version === 2 && Array.isArray(parsed.players) && Array.isArray(parsed.dice)) {
-        // Ensure dice have all 20 sides
         parsed.dice.forEach(d => {
           d.availableCategoryIds = OFFICIAL_DICE_SIDES[d.id] || d.availableCategoryIds;
         });
+        const validStages = ['stage_home', 'stage_players', 'stage_dice', 'stage_round_brief', 'stage_timer', 'stage_scoring', 'stage_victory'];
+        if (!validStages.includes(parsed.currentStage)) {
+          parsed.currentStage = 'stage_home';
+        }
         return parsed;
       }
     }
   } catch (e) {
     console.error('Storage error:', e);
   }
-  return createDefaultState();
+  return createDefaultState(null, 'stage_home');
 })();
 
 function saveState() {
@@ -813,25 +935,42 @@ function removePlayerFromRoster(name) {
   } catch (e) {}
 }
 
-// Settings (Vibration always enabled by default)
+// Settings Persistence
+function syncMetaThemeColor(theme) {
+  const meta = document.getElementById('meta-theme-color');
+  if (meta) {
+    meta.setAttribute('content', theme === 'dark' ? '#091114' : '#f4f6f4');
+  }
+}
+
 function loadSettings() {
   sounds.isVibrationEnabled = true;
+  wakeLock.enabled = true;
+  reloadGuardEnabled = true;
+
   try {
     const raw = localStorage.getItem(SETTINGS_KEY) || localStorage.getItem(LEGACY_SETTINGS_KEY);
     if (raw) {
       const s = JSON.parse(raw);
       sounds.isMuted = !!s.isMuted;
+      sounds.isVibrationEnabled = s.isVibrationEnabled !== false;
+      wakeLock.enabled = s.wakeLockEnabled !== false;
+      reloadGuardEnabled = s.reloadGuardEnabled !== false;
       if (s.lang === 'en' || s.lang === 'ru') {
         currentLang = s.lang;
       }
-      if (s.theme) {
+      if (s.theme === 'dark' || s.theme === 'light') {
         document.documentElement.setAttribute('data-theme', s.theme);
+        syncMetaThemeColor(s.theme);
+        return;
       }
-      return;
     }
   } catch (e) {}
+
   const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-  document.documentElement.setAttribute('data-theme', prefersDark ? 'dark' : 'light');
+  const fallbackTheme = prefersDark ? 'dark' : 'light';
+  document.documentElement.setAttribute('data-theme', fallbackTheme);
+  syncMetaThemeColor(fallbackTheme);
 }
 
 function saveSettings() {
@@ -839,7 +978,9 @@ function saveSettings() {
     const currentTheme = document.documentElement.getAttribute('data-theme') || 'light';
     const s = {
       isMuted: sounds.isMuted,
-      isVibrationEnabled: true,
+      isVibrationEnabled: sounds.isVibrationEnabled,
+      wakeLockEnabled: wakeLock.enabled,
+      reloadGuardEnabled,
       theme: currentTheme,
       lang: currentLang
     };
@@ -848,8 +989,21 @@ function saveSettings() {
 }
 
 // =============================================================================
-// 7. TIMER ENGINE
+// 7. TOAST & TIMER ENGINE
 // =============================================================================
+
+let toastTimeout = null;
+
+function showToast(message) {
+  const el = document.getElementById('app-toast');
+  if (!el) return;
+  el.textContent = message;
+  el.classList.add('show');
+  if (toastTimeout) clearTimeout(toastTimeout);
+  toastTimeout = setTimeout(() => {
+    el.classList.remove('show');
+  }, 2400);
+}
 
 let timerInterval = null;
 
@@ -875,52 +1029,41 @@ function setupTimerInterval() {
 }
 
 // =============================================================================
-// 8. CONTROLLERS & APP VIEWS
+// 8. NAVIGATION & SETTINGS CONTROLLERS
 // =============================================================================
 
-function setAppView(view) {
+function setStage(stageId, direction = 'forward') {
   sounds.playClick();
-  appView = view;
-  // Update desktop nav
-  ['game', 'timer', 'symbols'].forEach(v => {
-    const btn = document.getElementById(`nav-btn-${v}`);
-    if (btn) btn.className = `nav-link ${appView === (v === 'timer' ? 'standalone_timer' : v) ? 'active' : ''}`;
-  });
-  // Update mobile bottom nav
-  ['game', 'timer', 'symbols'].forEach(v => {
-    const btn = document.getElementById(`bnav-${v}`);
-    if (btn) btn.className = `bnav-item ${appView === (v === 'timer' ? 'standalone_timer' : v) ? 'active' : ''}`;
-  });
-
-  const stepper = document.getElementById('game-stepper-bar');
-  if (stepper) {
-    stepper.style.display = appView === 'game' ? 'grid' : 'none';
-  }
-
-  renderApp();
-  window.scrollTo({ top: 0, behavior: 'instant' });
-}
-
-function setStage(stageId) {
-  sounds.playClick();
+  transitionDirection = direction;
   appView = 'game';
+  if (stageId !== 'stage_home') {
+    gameState.resumeStage = stageId;
+  }
+  if (stageId === 'stage_dice') {
+    savePlayersToRoster(gameState.players);
+  }
+  if (stageId !== 'stage_timer') {
+    gameState.isTimerRunning = false;
+  }
   gameState.currentStage = stageId;
-  if (stageId === 'stage_dice') savePlayersToRoster(gameState.players);
   saveState();
-  const stepper = document.getElementById('game-stepper-bar');
-  if (stepper) stepper.style.display = 'grid';
   renderApp();
-  window.scrollTo({ top: 0, behavior: 'instant' });
 }
 
-function toggleMute() {
-  sounds.isMuted = !sounds.isMuted;
-  const btn = document.getElementById('mute-toggle-btn');
-  if (btn) {
-    btn.innerHTML = sounds.isMuted ? UI_ICONS.volumeX : UI_ICONS.volume2;
-    btn.style.color = sounds.isMuted ? 'var(--rose-primary)' : '';
-  }
-  saveSettings();
+function openUtilityView(view) {
+  sounds.playClick();
+  previousAppView = appView;
+  transitionDirection = 'forward';
+  appView = view;
+  renderApp();
+}
+
+function exitUtilityView() {
+  sounds.playClick();
+  transitionDirection = 'back';
+  appView = 'game';
+  gameState.isTimerRunning = false;
+  renderApp();
 }
 
 function toggleLanguage() {
@@ -931,6 +1074,7 @@ function toggleLanguage() {
   saveSettings();
   saveState();
   applyStaticTranslations();
+  syncSettingsUI();
   renderApp();
 
   // Refresh open dynamic modals if any
@@ -940,6 +1084,91 @@ function toggleLanguage() {
   if (facesModal && facesModal.classList.contains('open') && activeDieForModalId !== null) openDiceFacesModal(activeDieForModalId, true);
   const symbolModal = document.getElementById('symbol-modal');
   if (symbolModal && symbolModal.classList.contains('open') && activeCategoryForModalId) showCategoryModal(activeCategoryForModalId, true);
+}
+
+function openSettingsModal() {
+  sounds.playClick();
+  syncSettingsUI();
+  updatePWAInstallUI();
+  const modal = document.getElementById('settings-modal');
+  if (modal) modal.classList.add('open');
+}
+
+function closeSettingsModal() {
+  sounds.playClick();
+  const modal = document.getElementById('settings-modal');
+  if (modal) modal.classList.remove('open');
+}
+
+function openRulesFromSettings() {
+  const modal = document.getElementById('settings-modal');
+  if (modal) modal.classList.remove('open');
+  openRulesModal();
+}
+
+function openSymbolsFromSettings() {
+  const modal = document.getElementById('settings-modal');
+  if (modal) modal.classList.remove('open');
+  openUtilityView('symbols');
+}
+
+function toggleMute() {
+  sounds.isMuted = !sounds.isMuted;
+  if (!sounds.isMuted) sounds.playClick();
+  else sounds.vibrate(15);
+  saveSettings();
+  syncSettingsUI();
+}
+
+function toggleVibration() {
+  sounds.isVibrationEnabled = !sounds.isVibrationEnabled;
+  sounds.playClick();
+  saveSettings();
+  syncSettingsUI();
+}
+
+async function toggleWakeLock() {
+  sounds.playClick();
+  const next = !wakeLock.enabled;
+  if (next && !wakeLock.isSupported()) {
+    showToast(str().toastWakeLockUnsupported);
+  }
+  await wakeLock.setEnabled(next);
+  saveSettings();
+  syncSettingsUI();
+}
+
+function toggleReloadGuard() {
+  sounds.playClick();
+  reloadGuardEnabled = !reloadGuardEnabled;
+  saveSettings();
+  syncSettingsUI();
+}
+
+function setThemeMode(mode) {
+  sounds.playClick();
+  const next = mode === 'dark' ? 'dark' : 'light';
+  document.documentElement.setAttribute('data-theme', next);
+  syncMetaThemeColor(next);
+  saveSettings();
+  syncSettingsUI();
+}
+
+function syncSettingsUI() {
+  const currentTheme = document.documentElement.getAttribute('data-theme') || 'light';
+  const lightBtn = document.getElementById('theme-opt-light');
+  const darkBtn = document.getElementById('theme-opt-dark');
+  if (lightBtn) lightBtn.classList.toggle('active', currentTheme === 'light');
+  if (darkBtn) darkBtn.classList.toggle('active', currentTheme === 'dark');
+
+  const setSwitch = (id, checked) => {
+    const el = document.getElementById(id);
+    if (el) el.setAttribute('aria-checked', checked ? 'true' : 'false');
+  };
+  setSwitch('switch-sound', !sounds.isMuted);
+  setSwitch('switch-vibration', sounds.isVibrationEnabled);
+  setSwitch('switch-wakelock', wakeLock.enabled);
+  setSwitch('switch-guard', reloadGuardEnabled);
 }
 
 function applyStaticTranslations() {
@@ -957,32 +1186,41 @@ function applyStaticTranslations() {
   const setHTML = (id, val) => { const el = document.getElementById(id); if (el) el.innerHTML = val; };
   const setTitle = (id, val) => { const el = document.getElementById(id); if (el) el.setAttribute('title', val); };
 
-  setText('brand-badge', t.brandBadge);
   setText('brand-title', t.brandTitle);
   setTitle('brand-reset-btn', t.brandTitleTooltip);
-
-  setText('nav-btn-game', t.navGame);
-  setText('nav-btn-timer', t.navTimer);
-  setText('nav-btn-symbols', t.navSymbols);
-  setText('nav-btn-rules', t.navRules);
-
-  setText('pwa-install-label', t.installBtn);
-  setTitle('pwa-install-btn', t.installBtnTooltip);
   setText('lang-toggle-code', t.langBtnText);
   setTitle('lang-toggle-btn', t.langBtnTooltip);
-  setTitle('mute-toggle-btn', t.muteBtnTooltip);
-  setTitle('theme-toggle-btn', t.themeBtnTooltip);
+  setTitle('settings-open-btn', t.settingsBtnTooltip);
 
-  setText('step-label-players', t.stepPlayers);
-  setText('step-label-dice', t.stepDice);
-  setText('step-label-timer', t.stepTimer);
-  setText('step-label-scoring', t.stepScoring);
+  // Settings Modal
+  setText('settings-modal-title', t.settingsTitle);
+  setText('settings-group-guide', t.settingsGroupGuide);
+  setText('settings-rules-title', t.settingsRulesTitle);
+  setText('settings-rules-desc', t.settingsRulesDesc);
+  setText('settings-symbols-title', t.settingsSymbolsTitle);
+  setText('settings-symbols-desc', t.settingsSymbolsDesc);
+  setText('settings-group-theme', t.settingsGroupTheme);
+  setText('settings-theme-light', t.settingsThemeLight);
+  setText('settings-theme-dark', t.settingsThemeDark);
+  setText('settings-group-prefs', t.settingsGroupPrefs);
+  setText('settings-sound-title', t.settingsSoundTitle);
+  setText('settings-sound-desc', t.settingsSoundDesc);
+  setText('settings-haptics-title', t.settingsHapticsTitle);
+  setText('settings-haptics-desc', t.settingsHapticsDesc);
+  setText('settings-wakelock-title', t.settingsWakeLockTitle);
+  setText('settings-wakelock-desc', t.settingsWakeLockDesc);
+  setText('settings-guard-title', t.settingsGuardTitle);
+  setText('settings-guard-desc', t.settingsGuardDesc);
+  setText('settings-group-pwa', t.settingsGroupPwa);
+  setText('settings-isolation-note', t.settingsIsolationNote);
 
-  setText('bnav-label-game', t.navGame);
-  setText('bnav-label-timer', t.navTimer);
-  setText('bnav-label-symbols', t.navSymbols);
-  setText('bnav-label-rules', t.navRules);
+  const reinstallLabel = document.getElementById('settings-reinstall-label');
+  const reinstallBtn = document.getElementById('reinstall-app-btn');
+  if (reinstallLabel && (!reinstallBtn || !reinstallBtn.disabled)) {
+    reinstallLabel.textContent = t.settingsReinstallBtn;
+  }
 
+  // Rules Modal
   setText('rules-modal-title', t.rulesModalTitle);
   setText('rules-goal-heading', t.rulesGoalHeading);
   setText('rules-goal-text', t.rulesGoalText);
@@ -993,18 +1231,18 @@ function applyStaticTranslations() {
   setHTML('rules-round-li4', t.rulesRoundLi4);
   setText('rules-composite-heading', t.rulesCompositeHeading);
   setHTML('rules-composite-text', t.rulesCompositeText);
-  setText('rules-install-btn', t.rulesInstallBtn);
-  const reinstallBtn = document.getElementById('reinstall-app-btn');
-  if (reinstallBtn && !reinstallBtn.disabled) reinstallBtn.textContent = t.rulesReinstallBtn;
   setText('rules-got-it-btn', t.rulesGotItBtn);
 
-  setText('ios-modal-title', t.iosTitle);
-  setText('ios-modal-intro', t.iosIntro);
-  setHTML('ios-step-1', t.iosStep1);
-  setHTML('ios-step-2', t.iosStep2);
-  setHTML('ios-step-3', t.iosStep3);
+  // Install Guide Modal
+  const ios = isIOSDevice();
+  setText('ios-modal-title', ios ? t.iosTitle : t.genericInstallTitle);
+  setText('ios-modal-intro', ios ? t.iosIntro : t.genericInstallIntro);
+  setHTML('ios-step-1', ios ? t.iosStep1 : t.genericStep1);
+  setHTML('ios-step-2', ios ? t.iosStep2 : t.genericStep2);
+  setHTML('ios-step-3', ios ? t.iosStep3 : t.genericStep3);
   setText('ios-got-it-btn', t.rulesGotItBtn);
 
+  // Other Modals
   setText('symbol-accept-heading', t.symbolAcceptHeading);
   setText('symbol-examples-heading', t.symbolExamplesHeading);
   setText('symbol-close-btn', t.closeBtn);
@@ -1017,28 +1255,18 @@ function applyStaticTranslations() {
 
   setText('reset-modal-title', t.resetModalTitle);
   setText('reset-modal-body', t.resetModalBody);
-  setText('reset-cancel-btn', t.cancelBtn);
+  setText('reset-home-btn', t.resetHomeBtn);
   setText('reset-confirm-btn', t.confirmResetBtn);
+  setText('reset-cancel-btn', t.cancelBtn);
+
+  updatePWAInstallUI();
 }
 
-function toggleTheme() {
-  sounds.playClick();
-  const current = document.documentElement.getAttribute('data-theme');
-  const next = current === 'dark' ? 'light' : 'dark';
-  document.documentElement.setAttribute('data-theme', next);
-  const btn = document.getElementById('theme-toggle-btn');
-  if (btn) btn.innerHTML = next === 'dark' ? UI_ICONS.sun : UI_ICONS.moon;
-  saveSettings();
-}
+// =============================================================================
+// 9. MAIN RENDER DISPATCHER
+// =============================================================================
 
-// Main Render Dispatcher
 function renderApp() {
-  // Update Stepper
-  ['stage_players', 'stage_dice', 'stage_timer', 'stage_scoring'].forEach(s => {
-    const btn = document.getElementById(`step-${s}`);
-    if (btn) btn.className = `step-btn ${gameState.currentStage === s && appView === 'game' ? 'active' : ''}`;
-  });
-
   const container = document.getElementById('stage-view-container');
   if (!container) return;
 
@@ -1052,11 +1280,17 @@ function renderApp() {
   }
 
   switch (gameState.currentStage) {
+    case 'stage_home':
+      renderStageHome(container);
+      break;
     case 'stage_players':
       renderStagePlayers(container);
       break;
     case 'stage_dice':
       renderStageDice(container);
+      break;
+    case 'stage_round_brief':
+      renderStageRoundBrief(container);
       break;
     case 'stage_timer':
       renderStageTimer(container);
@@ -1064,111 +1298,119 @@ function renderApp() {
     case 'stage_scoring':
       renderStageScoring(container);
       break;
+    case 'stage_victory':
+      renderStageVictory(container);
+      break;
+    default:
+      renderStageHome(container);
+      break;
   }
 }
 
 // =============================================================================
-// 9. STAGE 1: PLAYERS & TARGET
+// 10. SCREEN 1: HOME & GAME SETUP
 // =============================================================================
 
-function renderStagePlayers(container) {
+function getHeroLogoSVG() {
+  return `
+    <svg viewBox="0 0 128 128" aria-hidden="true">
+      <defs>
+        <linearGradient id="heroBg" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stop-color="#19C7B5"/>
+          <stop offset="55%" stop-color="#0D9488"/>
+          <stop offset="100%" stop-color="#0A5C56"/>
+        </linearGradient>
+        <linearGradient id="heroGem" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stop-color="#FEF08A"/>
+          <stop offset="50%" stop-color="#F59E0B"/>
+          <stop offset="100%" stop-color="#D97706"/>
+        </linearGradient>
+      </defs>
+      <rect x="4" y="4" width="120" height="120" rx="30" fill="url(#heroBg)"/>
+      <rect x="7" y="7" width="114" height="114" rx="27" fill="none" stroke="#FFFFFF" stroke-opacity="0.22" stroke-width="2"/>
+      <g transform="rotate(-7 64 62)">
+        <path d="M31 28 h66 a14 14 0 0 1 14 14 v38 a14 14 0 0 1 -14 14 h-35 l-15 12 c-3 2.3 -7 0 -7 -3.8 v-8.2 h-9 a14 14 0 0 1 -14 -14 v-38 a14 14 0 0 1 14 -14 z" fill="#063B37" fill-opacity="0.24" transform="translate(0 5)"/>
+        <path d="M31 28 h66 a14 14 0 0 1 14 14 v38 a14 14 0 0 1 -14 14 h-35 l-15 12 c-3 2.3 -7 0 -7 -3.8 v-8.2 h-9 a14 14 0 0 1 -14 -14 v-38 a14 14 0 0 1 14 -14 z" fill="#CBE5DF" transform="translate(0 3)"/>
+        <path d="M31 28 h66 a14 14 0 0 1 14 14 v38 a14 14 0 0 1 -14 14 h-35 l-15 12 c-3 2.3 -7 0 -7 -3.8 v-8.2 h-9 a14 14 0 0 1 -14 -14 v-38 a14 14 0 0 1 14 -14 z" fill="#FFFFFF"/>
+        <circle cx="34" cy="42" r="3.8" fill="#0D9488" fill-opacity="0.24"/>
+        <circle cx="94" cy="42" r="3.8" fill="#0D9488" fill-opacity="0.24"/>
+        <circle cx="34" cy="80" r="3.8" fill="#0D9488" fill-opacity="0.24"/>
+        <circle cx="94" cy="80" r="3.8" fill="#0D9488" fill-opacity="0.24"/>
+        <polygon points="49,47 79,47 87,59 64,83 41,59" fill="url(#heroGem)"/>
+        <polygon points="55,47 73,47 73,59 55,59" fill="#FEF9C3" fill-opacity="0.62"/>
+      </g>
+      <path d="M106 18 L108.5 25.5 L116 28 L108.5 30.5 L106 38 L103.5 30.5 L96 28 L103.5 25.5 Z" fill="#FEF08A"/>
+    </svg>
+  `;
+}
+
+function renderStageHome(container) {
   const t = str();
-  const past = loadPastPlayers();
-  const currentNames = new Set(gameState.players.map(p => p.name.trim().toLowerCase()));
-  const unselectedPast = past.filter(p => !currentNames.has(p.name.trim().toLowerCase()));
+  const canResume = gameState.resumeStage && gameState.resumeStage !== 'stage_home' && gameState.resumeStage !== 'stage_players';
 
   container.innerHTML = `
-    <!-- Target Crystals Row (Compact) -->
-    <div class="card target-row">
-      <div style="display: flex; align-items: center; gap: 8px;">
-        <span style="font-size: 1.3rem;">🏆</span>
-        <div>
-          <div style="font-size: 0.8rem; font-weight: 900;">${t.goalTitle}</div>
-          <div style="font-size: 0.68rem; color: var(--text-muted);">${t.goalSubtitle}</div>
+    <div class="screen-root ${transitionDirection === 'back' ? 'anim-back' : ''}">
+      <div class="home-hero">
+        <div class="home-logo-wrap">${getHeroLogoSVG()}</div>
+        <h1 class="home-title">${t.brandTitle}</h1>
+        <p class="home-tagline">${t.homeTagline}</p>
+      </div>
+
+      <div class="setup-panel">
+        <div class="setup-row">
+          <span class="setup-label">${t.homeGoalLabel}</span>
+          <div class="segmented-group">
+            ${[10, 15, 20].map(n => `
+              <button class="seg-btn ${gameState.targetCrystals === n ? 'active' : ''}" onclick="setTargetCrystals(${n})">${n} 💎</button>
+            `).join('')}
+          </div>
+        </div>
+
+        <div class="setup-row">
+          <span class="setup-label">${t.homeTimerLabel}</span>
+          <div class="segmented-group">
+            ${[60, 90, 120].map(sec => `
+              <button class="seg-btn ${gameState.timerDuration === sec ? 'active' : ''}" onclick="setRoundDuration(${sec})">${sec}${t.secSuffix}</button>
+            `).join('')}
+          </div>
         </div>
       </div>
-      <div class="target-btns">
-        ${[10, 15, 20].map(n => `
-          <button class="target-pill ${gameState.targetCrystals === n ? 'active' : ''}" onclick="setTargetCrystals(${n})">${n} 💎</button>
-        `).join('')}
-      </div>
-    </div>
 
-    <!-- Quick select past players (Compact) -->
-    ${unselectedPast.length > 0 && (gameState.players.length < 6 || gameState.players.some(p => isPlaceholderPlayerName(p.name))) ? `
-      <div class="past-roster-box">
-        <div style="display: flex; align-items: center; justify-content: space-between;">
-          <div style="font-size: 0.72rem; font-weight: 900; color: var(--teal-hover);">
-            ${t.quickPastTitle}
-          </div>
-          <button style="background: none; border: none; font-size: 0.68rem; font-weight: 800; color: var(--teal-primary); cursor: pointer;" onclick="openRosterModal()">
-            ${t.allCount(past.length)}
+      <div class="home-actions-stack">
+        ${canResume ? `
+          <button class="btn-primary btn-amber btn-block" onclick="resumeSavedGame()">
+            <span>${t.homeResumeCta(gameState.roundNumber)}</span>
+            ${UI_ICONS.arrowRight}
+          </button>
+          <button class="btn-secondary btn-block" onclick="setStage('stage_players', 'forward')">
+            ${UI_ICONS.users}
+            <span>${t.homeStartCta}</span>
+          </button>
+        ` : `
+          <button class="btn-primary btn-block" onclick="setStage('stage_players', 'forward')">
+            <span>${t.homeStartCta}</span>
+            ${UI_ICONS.arrowRight}
+          </button>
+        `}
+
+        <div class="home-tools-row">
+          <button class="btn-secondary" onclick="openUtilityView('standalone_timer')">
+            ${UI_ICONS.clock}
+            <span>${t.homeToolTimer}</span>
+          </button>
+          <button class="btn-secondary" onclick="openUtilityView('symbols')">
+            ${UI_ICONS.layers}
+            <span>${t.homeToolSymbols}</span>
           </button>
         </div>
-        <div class="past-chips-wrap">
-          ${unselectedPast.slice(0, 6).map(p => `
-            <button class="past-chip-btn" onclick="addPlayerFromRoster('${p.name}', '${p.avatar}', '${p.color}')">
-              <span>${p.avatar}</span>
-              <span>${p.name}</span>
-              <span style="color: var(--teal-primary); font-weight: 900;">+</span>
-            </button>
-          `).join('')}
-        </div>
       </div>
-    ` : ''}
-
-    <!-- Players List Card -->
-    <div class="card">
-      <div style="display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--border-color); padding-bottom: 6px;">
-        <div style="display: flex; align-items: center; gap: 6px; font-weight: 900; font-size: 0.82rem;">
-          ${UI_ICONS.users}
-          <span>${t.playersInGame(gameState.players.length)}</span>
-        </div>
-        <div style="display: flex; align-items: center; gap: 6px;">
-          ${past.length > 0 ? `
-            <button style="background: none; border: none; font-size: 0.72rem; font-weight: 700; color: var(--text-muted); cursor: pointer;" onclick="openRosterModal()">
-              ${t.savedBtn}
-            </button>
-          ` : ''}
-          ${gameState.players.length < 6 ? `
-            <button class="btn-primary" style="padding: 4px 10px; font-size: 0.72rem; min-height: 34px;" onclick="addNewPlayer()">
-              ${t.addPlayerBtn}
-            </button>
-          ` : ''}
-        </div>
-      </div>
-
-      <div class="players-grid">
-        ${gameState.players.map((p, idx) => `
-          <div class="player-item-card ${idx === gameState.activeFirstPlayerIndex ? 'first-player' : ''}">
-            <div class="player-input-wrap">
-              <select class="avatar-select" onchange="changeAvatar('${p.id}', this.value)">
-                ${AVAILABLE_AVATARS.map(av => `<option value="${av}" ${av === p.avatar ? 'selected' : ''}>${av}</option>`).join('')}
-              </select>
-              <input type="text" class="player-name-input" value="${p.name}" oninput="changePlayerName('${p.id}', this.value)" placeholder="${t.playerPlaceholder}">
-            </div>
-
-            <div style="display: flex; align-items: center; gap: 4px; flex-shrink: 0;">
-              <button class="btn-make-first ${idx === gameState.activeFirstPlayerIndex ? 'active' : ''}" onclick="setFirstPlayer(${idx})">
-                ${idx === gameState.activeFirstPlayerIndex ? t.firstBadge : t.makeFirstBtn}
-              </button>
-              ${gameState.players.length > 2 ? `
-                <button class="btn-remove-player" onclick="removePlayer('${p.id}')" title="${t.removeBtnTitle}">${UI_ICONS.trash}</button>
-              ` : ''}
-            </div>
-          </div>
-        `).join('')}
-      </div>
-    </div>
-
-    <!-- Start Button -->
-    <div style="display: flex; justify-content: flex-end; padding-top: 2px;">
-      <button class="btn-primary btn-block" onclick="setStage('stage_dice')">
-        <span>${t.startPartyCta}</span>
-        ${UI_ICONS.arrowRight}
-      </button>
     </div>
   `;
+}
+
+function resumeSavedGame() {
+  const target = gameState.resumeStage || 'stage_dice';
+  setStage(target, 'forward');
 }
 
 function setTargetCrystals(num) {
@@ -1176,6 +1418,98 @@ function setTargetCrystals(num) {
   gameState.targetCrystals = num;
   saveState();
   renderApp();
+}
+
+function setRoundDuration(secs) {
+  sounds.playClick();
+  gameState.timerDuration = secs;
+  if (!gameState.isTimerRunning) {
+    gameState.timerSeconds = secs;
+  }
+  saveState();
+  renderApp();
+}
+
+// =============================================================================
+// 11. SCREEN 2: PLAYERS SETUP (Fits 2–6 Players Cleanly on One Screen)
+// =============================================================================
+
+function renderStagePlayers(container) {
+  const t = str();
+  const past = loadPastPlayers();
+  const currentNames = new Set(gameState.players.map(p => p.name.trim().toLowerCase()));
+  const unselectedPast = past.filter(p => !currentNames.has(p.name.trim().toLowerCase()));
+  const canQuickAdd = unselectedPast.length > 0 && (gameState.players.length < 6 || gameState.players.some(p => isPlaceholderPlayerName(p.name)));
+
+  container.innerHTML = `
+    <div class="screen-root ${transitionDirection === 'back' ? 'anim-back' : ''}">
+      <div class="screen-header-row">
+        <div class="screen-title-group">
+          <button class="btn-back-circle" onclick="setStage('stage_home', 'back')" title="${t.backBtn}" aria-label="${t.backBtn}">
+            ${UI_ICONS.arrowLeft}
+          </button>
+          <div>
+            <h2 class="screen-title">${t.stagePlayersTitle(gameState.players.length)}</h2>
+            <div class="screen-subtitle">${t.stagePlayersHint}</div>
+          </div>
+        </div>
+
+        <div style="display: flex; align-items: center; gap: 6px; flex-shrink: 0;">
+          ${past.length > 0 ? `
+            <button class="btn-secondary btn-compact" onclick="openRosterModal()">${t.savedBtn}</button>
+          ` : ''}
+          ${gameState.players.length < 6 ? `
+            <button class="btn-primary btn-compact" onclick="addNewPlayer()">${t.addPlayerBtn}</button>
+          ` : ''}
+        </div>
+      </div>
+
+      ${canQuickAdd ? `
+        <div class="quick-roster-strip">
+          ${unselectedPast.slice(0, 8).map(p => `
+            <button class="quick-roster-chip" onclick="addPlayerFromRoster('${escapeAttrValue(p.name)}', '${escapeAttrValue(p.avatar)}', '${escapeAttrValue(p.color)}')">
+              <span>${p.avatar}</span>
+              <span>${escapeAttrValue(p.name)}</span>
+              <span style="color: var(--teal); font-weight: 900;">+</span>
+            </button>
+          `).join('')}
+        </div>
+      ` : ''}
+
+      <div class="players-list-shell">
+        ${gameState.players.map((p, idx) => `
+          <div class="player-row-card ${idx === gameState.activeFirstPlayerIndex ? 'is-first' : ''}">
+            <div class="player-color-dot" style="background-color: ${p.color};"></div>
+            <select class="avatar-select" onchange="changeAvatar('${p.id}', this.value)" aria-label="Avatar">
+              ${AVAILABLE_AVATARS.map(av => `<option value="${av}" ${av === p.avatar ? 'selected' : ''}>${av}</option>`).join('')}
+            </select>
+            <input
+              type="text"
+              class="player-name-input"
+              value="${escapeAttrValue(p.name)}"
+              oninput="changePlayerName('${p.id}', this.value)"
+              placeholder="${escapeAttrValue(t.playerPlaceholder)}"
+              maxlength="24"
+            >
+            <button class="btn-first-toggle ${idx === gameState.activeFirstPlayerIndex ? 'active' : ''}" onclick="setFirstPlayer(${idx})">
+              ${idx === gameState.activeFirstPlayerIndex ? t.firstBadge : t.makeFirstBtn}
+            </button>
+            ${gameState.players.length > 2 ? `
+              <button class="btn-del-player" onclick="removePlayer('${p.id}')" title="${t.removeBtnTitle}" aria-label="${t.removeBtnTitle}">${UI_ICONS.trash}</button>
+            ` : ''}
+          </div>
+        `).join('')}
+      </div>
+
+      <div class="screen-footer">
+        <button class="btn-primary btn-block" onclick="setStage('stage_dice', 'forward')">
+          ${UI_ICONS.dices}
+          <span>${t.toDiceCta}</span>
+          ${UI_ICONS.arrowRight}
+        </button>
+      </div>
+    </div>
+  `;
 }
 
 function setFirstPlayer(idx) {
@@ -1254,7 +1588,7 @@ function removePlayer(id) {
 }
 
 // =============================================================================
-// 10. STAGE 2: 2 DICE PER ROW GRID (MATCHING SCREENSHOT)
+// 12. SCREEN 3: ROLL & PICK 6 DICE (Fits 2x3 Completely on One Phone Screen)
 // =============================================================================
 
 function getNextUnassignedPlayer() {
@@ -1271,166 +1605,130 @@ function renderStageDice(container) {
   const t = str();
   const currentPicker = getNextUnassignedPlayer();
   const allPicked = gameState.players.every(p => p.assignedCategoryId !== null);
+  const picksLeft = gameState.players.filter(p => !p.assignedCategoryId).length;
+  const isAnimatingRoll = rollingAllDice;
+  const singleRollId = rollingSingleDieId;
+  const pickedAnimId = justPickedDieId;
+
+  // Reset one-shot animation triggers after render pass
+  rollingAllDice = false;
+  rollingSingleDieId = null;
+  justPickedDieId = null;
 
   container.innerHTML = `
-    <!-- Top banner with controls -->
-    <div id="dice-window-box" class="dice-window">
-      <div class="word-limits-notice">
-        ${t.wordLimitsNotice(gameState.players.length)}
-      </div>
+    <div class="screen-root ${transitionDirection === 'back' ? 'anim-back' : ''}">
+      <div class="dice-top-strip">
+        <div class="picker-status-wrap">
+          ${gameState.roundNumber === 1 ? `
+            <button class="btn-back-circle" style="width: 34px; height: 34px;" onclick="setStage('stage_players', 'back')" title="${t.backBtn}" aria-label="${t.backBtn}">
+              ${UI_ICONS.arrowLeft}
+            </button>
+          ` : `<span style="font-size: 0.78rem; font-weight: 900; color: var(--teal-ink); white-space: nowrap;">${t.roundChip(gameState.roundNumber)}</span>`}
 
-      <div class="dice-controls-bar">
-        <button id="btn-roll" class="btn-roll-dice" onclick="rollAllDice()">
+          ${!allPicked && currentPicker ? `
+            <span class="picker-turn-label">${t.pickingLabel}:</span>
+            <span class="picker-player-tag" style="background-color: ${currentPicker.color};">
+              <span>${currentPicker.avatar}</span>
+              <span style="overflow: hidden; text-overflow: ellipsis;">${escapeAttrValue(currentPicker.name)}</span>
+            </span>
+          ` : `
+            <span class="all-picked-text">
+              ${UI_ICONS.check}
+              <span>${t.allPickedLabel}</span>
+            </span>
+          `}
+        </div>
+
+        <button id="btn-roll" class="btn-secondary btn-compact" onclick="rollAllDice()">
           ${UI_ICONS.dices}
           <span>${t.rollAllDice}</span>
         </button>
-
-        ${!allPicked && currentPicker ? `
-          <div style="display: flex; align-items: center; gap: 6px;">
-            <span style="font-size: 0.72rem; color: var(--text-muted); font-weight: 700;">${t.pickingLabel}</span>
-            <span class="picker-badge" style="background-color: ${currentPicker.color};">
-              <span>${currentPicker.avatar}</span>
-              <span>${currentPicker.name}</span>
-            </span>
-          </div>
-        ` : `
-          <div style="display: flex; align-items: center; gap: 5px; font-size: 0.78rem; font-weight: 800; color: var(--teal-primary);">
-            ${UI_ICONS.check}
-            <span>${t.allPickedLabel}</span>
-          </div>
-        `}
       </div>
 
-      <!-- EXACTLY 2 DICE PER ROW GRID (Matching User Screenshot) -->
-      <div class="dice-grid-2col" id="dice-grid-2col">
-        ${gameState.dice.map((die) => {
+      <div class="dice-grid-6" id="dice-grid-6">
+        ${gameState.dice.map((die, idx) => {
           const cat = getLocalizedCategory(CATEGORIES_MAP.get(die.categoryId) || CATEGORIES[0]);
           const assignedP = die.assignedPlayerId ? gameState.players.find(p => p.id === die.assignedPlayerId) : null;
           const isSelectable = !allPicked && !assignedP && !!currentPicker;
+          const shouldRoll = isAnimatingRoll || singleRollId === die.id;
+          const shouldPop = pickedAnimId === die.id;
 
           return `
-            <div class="die-card-v2 ${assignedP ? 'assigned' : ''}" onclick="${isSelectable ? `pickDie(${die.id})` : ''}">
-              <!-- Header: №{die.id} (left) -> assigned pill (CENTER) -> action icons (right) -->
-              <div class="die-header-v2">
-                <!-- User requirement 2 -->
-                <span class="die-num">№${die.id}</span>
-
-                <!-- User requirement 3: centered assigned badge -->
-                <div style="flex: 1; display: flex; justify-content: center; overflow: hidden; padding: 0 2px;">
-                  ${assignedP ? `
-                    <span class="die-assigned-pill" style="background-color: ${assignedP.color};" title="${assignedP.avatar} ${assignedP.name}">
-                      <span>${assignedP.avatar}</span>
-                      <span style="overflow: hidden; text-overflow: ellipsis;">${assignedP.name}</span>
-                    </span>
-                  ` : ''}
-                </div>
-
-                <div class="die-actions-group">
+            <div
+              class="die-tile ${isSelectable ? 'selectable' : ''} ${assignedP ? 'assigned' : ''} ${shouldRoll ? 'rolling' : ''} ${shouldPop ? 'just-picked' : ''}"
+              style="--die-i: ${idx};"
+              onclick="${isSelectable ? `pickDie(${die.id})` : assignedP ? `unpickDie(${die.id})` : ''}"
+            >
+              <div class="die-top-bar">
+                <span class="die-index tabular">№${die.id}</span>
+                ${assignedP ? `
+                  <span class="die-owner-chip" style="background-color: ${assignedP.color};" title="${escapeAttrValue(assignedP.name)}">
+                    <span>${assignedP.avatar}</span>
+                    <span style="overflow: hidden; text-overflow: ellipsis;">${escapeAttrValue(assignedP.name)}</span>
+                  </span>
+                ` : ''}
+                <div class="die-mini-actions">
                   ${!assignedP ? `
-                    <button class="die-action-icon-btn" onclick="event.stopPropagation(); rollSingleDie(${die.id})" title="${t.rerollDieTitle}">
+                    <button class="die-mini-btn" onclick="event.stopPropagation(); rollSingleDie(${die.id})" title="${t.rerollDieTitle}" aria-label="${t.rerollDieTitle}">
                       ${UI_ICONS.rotate}
                     </button>
                   ` : ''}
-
-                  <button class="die-action-icon-btn" onclick="event.stopPropagation(); openDiceFacesModal(${die.id})" title="${t.allFacesTitle(die.availableCategoryIds.length)}">
+                  <button class="die-mini-btn" onclick="event.stopPropagation(); openDiceFacesModal(${die.id})" title="${t.allFacesTitle(die.availableCategoryIds.length)}" aria-label="${t.allFacesTitle(die.availableCategoryIds.length)}">
                     ${UI_ICONS.layers}
                   </button>
-
-                  <button class="die-action-icon-btn" onclick="event.stopPropagation(); showCategoryModal('${cat.id}')" title="${t.infoExamplesTitle}">
+                  <button class="die-mini-btn" onclick="event.stopPropagation(); showCategoryModal('${cat.id}')" title="${t.infoExamplesTitle}" aria-label="${t.infoExamplesTitle}">
                     ${UI_ICONS.info}
                   </button>
                 </div>
               </div>
 
-              <!-- Center: White Box with SVG Icon & Category Name -->
-              <div style="margin: 8px 0; text-align: center;">
-                <div class="die-icon-box-v2">
-                  ${renderCategoryIcon(cat, 38)}
+              <div class="die-center">
+                <div class="die-icon-frame">
+                  ${renderCategoryIcon(cat, 32)}
                 </div>
-                <div class="die-name-v2">${cat.shortName}</div>
+                <div class="die-topic-title">${cat.shortName}</div>
               </div>
 
-              <!-- Footer: Prominent Rounded Action Button -->
-              <div>
+              <div class="die-action-bar">
                 ${isSelectable ? `
-                  <button class="btn-pick-die-v2" onclick="event.stopPropagation(); pickDie(${die.id})">${t.pickBtn}</button>
+                  <button class="btn-die-pick" onclick="event.stopPropagation(); pickDie(${die.id})">${t.pickBtn}</button>
                 ` : assignedP ? `
-                  <button class="btn-unpick-die-v2" onclick="event.stopPropagation(); unpickDie(${die.id})">${t.unpickBtn}</button>
+                  <button class="btn-die-unpick" onclick="event.stopPropagation(); unpickDie(${die.id})">${t.unpickBtn}</button>
                 ` : `
-                  <div style="height: 42px; display: flex; align-items: center; justify-content: center; font-size: 0.72rem; color: var(--text-muted); font-weight: 700; border: 1px dashed var(--border-color); border-radius: var(--radius-lg);">
-                    ${t.freeDie}
-                  </div>
+                  <div class="die-free-slot">${t.freeDie}</div>
                 `}
               </div>
             </div>
           `;
         }).join('')}
       </div>
-    </div>
 
-    <!-- Summary of selected topics -->
-    <div class="card" style="padding: 0.75rem;">
-      <div style="display: flex; align-items: center; justify-content: space-between; font-size: 0.75rem; font-weight: 800;">
-        <span>${t.selectedTopicsHeader}</span>
-        <span style="color: var(--teal-primary); font-size: 0.7rem;">${t.ownDieRuleHint}</span>
+      <div class="screen-footer">
+        <button class="btn-primary btn-block ${allPicked ? 'btn-amber' : ''}" ${!allPicked ? 'disabled' : ''} onclick="proceedToRoundBrief()">
+          <span>${allPicked ? t.ctaToBrief : t.ctaWaitingPicks(picksLeft)}</span>
+          ${UI_ICONS.arrowRight}
+        </button>
       </div>
-      <div class="topics-summary-grid">
-        ${gameState.players.map(p => {
-          const assignedDie = gameState.dice.find(d => d.assignedPlayerId === p.id);
-          const cat = assignedDie ? getLocalizedCategory(CATEGORIES_MAP.get(assignedDie.categoryId)) : null;
-          return `
-            <div class="topic-summary-item">
-              <div style="display: flex; align-items: center; gap: 5px; min-width: 0;">
-                <span style="font-size: 1.1rem; flex-shrink: 0;">${p.avatar}</span>
-                <div style="min-width: 0;">
-                  <div style="font-size: 0.72rem; font-weight: 900; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${p.name}</div>
-                  <div style="font-size: 0.68rem; color: var(--teal-primary); font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
-                    ${cat ? cat.shortName : t.pickingStatus}
-                  </div>
-                </div>
-              </div>
-            </div>
-          `;
-        }).join('')}
-      </div>
-    </div>
-
-    <!-- User requirement 4: .btn-primary .btn-block .btn-amber -->
-    <div id="dice-bottom-cta" style="width: 100%; padding-top: 4px; scroll-margin-top: 70px;">
-      <button class="btn-primary btn-block ${allPicked ? 'btn-amber' : ''}" style="${!allPicked ? 'opacity: 0.6; cursor: not-allowed;' : ''}" onclick="${allPicked ? 'proceedToStage3()' : ''}">
-        <span>${allPicked ? t.ctaAllPicked : t.ctaWaitingPicks(gameState.players.filter(p => !p.assignedCategoryId).length)}</span>
-        ${UI_ICONS.arrowRight}
-      </button>
     </div>
   `;
 }
 
 function rollAllDice() {
-  const btn = document.getElementById('btn-roll');
-  if (btn) btn.disabled = true;
   sounds.playDiceRoll();
-
-  // Auto-scroll to dice window (Requirement 4)
-  setTimeout(() => {
-    const box = document.getElementById('dice-grid-2col');
-    if (box) box.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  }, 60);
-
-  setTimeout(() => {
-    gameState.dice = [1, 2, 3, 4, 5, 6].map(dieNum => {
-      const sides = OFFICIAL_DICE_SIDES[dieNum] || ['cook_dishes'];
-      const randomSide = sides[Math.floor(Math.random() * sides.length)];
-      return {
-        id: dieNum,
-        categoryId: randomSide,
-        assignedPlayerId: null,
-        availableCategoryIds: sides
-      };
-    });
-    gameState.players.forEach(p => p.assignedCategoryId = null);
-    saveState();
-    renderApp();
-  }, 450);
+  gameState.dice = [1, 2, 3, 4, 5, 6].map(dieNum => {
+    const sides = OFFICIAL_DICE_SIDES[dieNum] || ['cook_dishes'];
+    const randomSide = sides[Math.floor(Math.random() * sides.length)];
+    return {
+      id: dieNum,
+      categoryId: randomSide,
+      assignedPlayerId: null,
+      availableCategoryIds: sides
+    };
+  });
+  gameState.players.forEach(p => { p.assignedCategoryId = null; });
+  rollingAllDice = true;
+  saveState();
+  renderApp();
 }
 
 function rollSingleDie(dieId) {
@@ -1439,6 +1737,7 @@ function rollSingleDie(dieId) {
   if (die) {
     const sides = die.availableCategoryIds || OFFICIAL_DICE_SIDES[die.id] || ['cook_dishes'];
     die.categoryId = sides[Math.floor(Math.random() * sides.length)];
+    rollingSingleDieId = dieId;
     saveState();
     renderApp();
   }
@@ -1454,17 +1753,9 @@ function pickDie(dieId) {
   sounds.playPickDie();
   targetDie.assignedPlayerId = picker.id;
   picker.assignedCategoryId = targetDie.categoryId;
+  justPickedDieId = dieId;
   saveState();
   renderApp();
-
-  const allPicked = gameState.players.every(p => p.assignedCategoryId !== null);
-  if (allPicked) {
-    // Auto-scroll to bottom CTA button (Requirement 4)
-    setTimeout(() => {
-      const cta = document.getElementById('dice-bottom-cta');
-      if (cta) cta.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-    }, 350);
-  }
 }
 
 function unpickDie(dieId) {
@@ -1475,178 +1766,263 @@ function unpickDie(dieId) {
   const player = gameState.players.find(p => p.id === targetDie.assignedPlayerId);
   if (player) player.assignedCategoryId = null;
   targetDie.assignedPlayerId = null;
-
+  justPickedDieId = dieId;
   saveState();
   renderApp();
 }
 
-function proceedToStage3() {
-  sounds.playClick();
+function ensureRoundLetterTile() {
   if (!gameState.currentLetterTile) {
-    if (gameState.deck.length === 0) {
+    if (!Array.isArray(gameState.deck) || gameState.deck.length === 0) {
       gameState.deck = shuffle(getLetterDeckTemplate());
       gameState.discardPile = [];
     }
-    gameState.currentLetterTile = gameState.deck.shift();
+    gameState.currentLetterTile = mapTileToLang(gameState.deck.shift(), currentLang);
+    letterFlipPending = true;
   } else {
     gameState.currentLetterTile = mapTileToLang(gameState.currentLetterTile, currentLang);
   }
+}
+
+function proceedToRoundBrief() {
+  ensureRoundLetterTile();
   gameState.timerSeconds = gameState.timerDuration;
   gameState.isTimerRunning = false;
-  setStage('stage_timer');
+  setStage('stage_round_brief', 'forward');
 }
 
 // =============================================================================
-// 11. STAGE 3: LETTER & TABLETOP 2 COLUMNS (FULL PLAYER NAMES VISIBLE)
+// 13. SCREEN 4: ROUND BRIEF & LETTER REVEAL (Dedicated Screen Before Timer)
 // =============================================================================
 
-function renderStageTimer(container) {
+function renderStageRoundBrief(container) {
   const t = str();
-  const tile = gameState.currentLetterTile ? mapTileToLang(gameState.currentLetterTile, currentLang) : null;
+  ensureRoundLetterTile();
+  const tile = gameState.currentLetterTile;
   const isComposite = tile && tile.isComposite;
-  const minutes = Math.floor(gameState.timerSeconds / 60);
-  const seconds = gameState.timerSeconds % 60;
-  const timeFormatted = `${minutes}:${seconds < 10 ? '0' : ''}${seconds}`;
-  const isUrgent = gameState.timerSeconds <= 10 && gameState.timerSeconds > 0;
+  const shouldFlip = letterFlipPending;
+  letterFlipPending = false;
 
   container.innerHTML = `
-    <!-- Top banner & 90s Sand Timer Card -->
-    <div class="letter-hero-card">
-      <div style="display: flex; align-items: center; gap: 10px;">
-        <div class="letter-tile-box ${isComposite ? 'composite' : ''}" onclick="drawNewLetter()" title="${t.drawNewTitle}">
+    <div class="screen-root ${transitionDirection === 'back' ? 'anim-back' : ''}">
+      <div class="screen-header-row">
+        <div class="screen-title-group">
+          <button class="btn-back-circle" onclick="setStage('stage_dice', 'back')" title="${t.backBtn}" aria-label="${t.backBtn}">
+            ${UI_ICONS.arrowLeft}
+          </button>
+          <div>
+            <h2 class="screen-title">${t.briefTitle(gameState.roundNumber)}</h2>
+          </div>
+        </div>
+        <span style="font-size: 0.74rem; font-weight: 800; color: var(--text-muted);" class="tabular">${t.deckCount(gameState.deck.length)}</span>
+      </div>
+
+      <div class="letter-reveal-card" onclick="drawNewLetter()">
+        <div class="letter-tile-3d ${isComposite ? 'composite' : ''} ${shouldFlip ? 'flip-anim' : ''}">
           ${tile ? tile.displayLabel : '?'}
         </div>
-        <div>
-          <div style="font-size: 0.65rem; font-weight: 900; text-transform: uppercase; color: var(--amber-hover);">
-            ${isComposite ? t.compositeLetterLabel : t.roundLetterLabel}
-          </div>
-          <div style="font-size: 0.95rem; font-weight: 900; line-height: 1.2;">
+        <div class="letter-meta">
+          <div class="letter-kicker">${isComposite ? t.compositeLetterLabel : t.roundLetterLabel}</div>
+          <div class="letter-headline">
             ${isComposite ? t.anyOfLetters(tile.letters.join(', ')) : t.wordsStartingWith(tile ? tile.letters[0] : '?')}
           </div>
-          <div style="font-size: 0.68rem; color: var(--text-muted); margin-top: 2px;">
-            ${t.deckCount(gameState.deck.length)}
-            <button style="background: none; border: none; color: var(--amber-hover); font-weight: 800; cursor: pointer;" onclick="drawNewLetter()">${t.drawNewBtn}</button>
-          </div>
+          <div class="letter-subline">${t.tapToChangeLetter}</div>
         </div>
+        <span style="color: var(--amber-ink); flex-shrink: 0;">${UI_ICONS.rotate}</span>
       </div>
 
-      <div style="display: flex; align-items: center; gap: 8px; flex-direction: column;">
-        <div class="timer-digits-box">
-          <div id="stage3-timer-digits" class="timer-digits ${isUrgent ? 'urgent' : ''}">${timeFormatted}</div>
-          <div class="timer-progress-track">
-            <div id="stage3-timer-progress" class="timer-progress-fill" style="width: ${(gameState.timerSeconds / gameState.timerDuration) * 100}%;"></div>
-          </div>
-        </div>
+      <div class="brief-limits-banner">${t.briefLimitsLine(gameState.players.length)}</div>
 
-        <div style="display: flex; align-items: center; gap: 4px;">
-          ${!gameState.isTimerRunning ? `
-            <button class="btn-primary" style="padding: 6px 12px; font-size: 0.75rem; min-height: 38px;" onclick="startTimerAndScroll()">
-              ${UI_ICONS.play} <span>${gameState.timerSeconds === 0 ? `${gameState.timerDuration}${t.secSuffix}` : t.startBtn}</span>
-            </button>
-          ` : `
-            <button class="btn-primary" style="padding: 6px 12px; font-size: 0.75rem; min-height: 38px; background: var(--bg-card-sub); color: var(--text-main);" onclick="pauseTimer()">
-              ${UI_ICONS.pause} <span>${t.pauseBtn}</span>
-            </button>
-          `}
-          <button style="padding: 6px 8px; border-radius: var(--radius-md); border: 1px solid var(--border-color); background: var(--bg-card-sub); font-size: 0.72rem; font-weight: 800; color: var(--text-main); cursor: pointer; min-height: 38px;" onclick="addTimerSecs(15)">
-            ${t.add15sBtn}
-          </button>
-        </div>
-      </div>
-    </div>
-
-    <!-- STRICTLY 2 COLUMNS: TABLETOP TOPICS DISPLAY (FULL PLAYER NAMES VISIBLE) -->
-    <div id="stage3-topics-section" class="card" style="scroll-margin-top: 70px;">
-      <div style="display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--border-color); padding-bottom: 6px;">
-        <div style="display: flex; align-items: center; gap: 5px; font-size: 0.78rem; font-weight: 900;">
-          <span style="color: var(--teal-primary);">${UI_ICONS.users}</span>
-          <span>${t.tabletopTopicsTitle(gameState.players.length)}</span>
-        </div>
-        <div style="font-size: 0.68rem; font-weight: 800; color: var(--teal-primary);">
-          ${t.tabletopLimitsHint(gameState.players.length)}
-        </div>
-      </div>
-
-      <div class="stage3-topics-grid">
+      <div class="tabletop-topics-grid">
         ${gameState.players.map(p => {
           const assignedDie = gameState.dice.find(d => d.assignedPlayerId === p.id);
           const cat = assignedDie ? getLocalizedCategory(CATEGORIES_MAP.get(assignedDie.categoryId)) : null;
           return `
-            <div class="stage3-topic-card" onclick="${cat ? `showCategoryModal('${cat.id}')` : ''}">
-              <div class="stage3-topic-bar" style="background-color: ${p.color};"></div>
-
-              <!-- Full player name 100% visible and unclipped -->
-              <div class="stage3-card-header">
-                <div style="display: flex; align-items: center; gap: 4px; min-width: 0;">
-                  <span style="font-size: 1.1rem; flex-shrink: 0;">${p.avatar}</span>
-                  <span class="stage3-player-name">${p.name}</span>
+            <div class="tabletop-card" onclick="${cat ? `showCategoryModal('${cat.id}')` : ''}">
+              <div class="tabletop-accent-line" style="background-color: ${p.color};"></div>
+              <div class="tabletop-card-top">
+                <div class="tabletop-player">
+                  <span>${p.avatar}</span>
+                  <span class="tabletop-player-name">${escapeAttrValue(p.name)}</span>
                 </div>
-                <span style="font-size: 0.65rem; font-weight: 900; color: #ffffff; background-color: ${p.color}; padding: 1px 6px; border-radius: 999px; flex-shrink: 0;">
-                  ${p.crystals}💎
-                </span>
+                <span class="tabletop-crystals tabular">${p.crystals}💎</span>
               </div>
-
-              <!-- Topic icon & short name -->
-              <div class="stage3-icon-box">
-                ${cat ? renderCategoryIcon(cat, 26) : '?'}
-              </div>
-              <div class="stage3-title">${cat ? cat.shortName : t.notPicked}</div>
-
-              <div style="font-size: 0.65rem; color: var(--text-muted); font-weight: 700; text-align: center; margin-top: 2px;">
-                ${t.upTo3Words}
+              <div class="tabletop-card-mid">
+                <div class="tabletop-icon">${cat ? renderCategoryIcon(cat, 26) : '?'}</div>
+                <div class="tabletop-topic-name">${cat ? cat.shortName : t.notPicked}</div>
               </div>
             </div>
           `;
         }).join('')}
       </div>
-    </div>
 
-    <!-- Finish CTA Button -->
-    <div style="display: flex; justify-content: flex-end; padding-top: 2px;">
-      <button class="btn-primary btn-block" onclick="proceedToScoring()">
-        <span>${t.toScoringCta}</span>
-        ${UI_ICONS.arrowRight}
-      </button>
+      <div class="screen-footer">
+        <button class="btn-primary btn-amber btn-block" onclick="startRoundTimerScreen()">
+          ${UI_ICONS.play}
+          <span>${t.startTimerCta(gameState.timerDuration)}</span>
+        </button>
+      </div>
+    </div>
+  `;
+}
+
+function drawNewLetter() {
+  sounds.playPickDie();
+  if (!Array.isArray(gameState.deck) || gameState.deck.length === 0) {
+    gameState.deck = shuffle(getLetterDeckTemplate());
+  }
+  gameState.currentLetterTile = mapTileToLang(gameState.deck.shift(), currentLang);
+  letterFlipPending = true;
+  saveState();
+  renderApp();
+}
+
+function startRoundTimerScreen() {
+  gameState.timerSeconds = gameState.timerDuration;
+  gameState.isTimerRunning = true;
+  if (wakeLock.enabled) wakeLock.request();
+  setStage('stage_timer', 'forward');
+}
+
+// =============================================================================
+// 14. SCREEN 5: ACTIVE SAND TIMER & TABLETOP TOPICS (Zero Scroll)
+// =============================================================================
+
+const RING_RADIUS = 30;
+const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
+
+const STANDALONE_RADIUS = 88;
+const STANDALONE_CIRCUMFERENCE = 2 * Math.PI * STANDALONE_RADIUS;
+
+function renderStageTimer(container) {
+  const t = str();
+  ensureRoundLetterTile();
+  const tile = gameState.currentLetterTile;
+  const isComposite = tile && tile.isComposite;
+  const minutes = Math.floor(gameState.timerSeconds / 60);
+  const seconds = gameState.timerSeconds % 60;
+  const timeFormatted = `${minutes}:${seconds < 10 ? '0' : ''}${seconds}`;
+  const isUrgent = gameState.timerSeconds <= 10 && gameState.timerSeconds > 0;
+  const isDone = gameState.timerSeconds === 0;
+  const ratio = Math.max(0, Math.min(1, gameState.timerSeconds / Math.max(1, gameState.timerDuration)));
+  const dashOffset = RING_CIRCUMFERENCE * (1 - ratio);
+
+  container.innerHTML = `
+    <div class="screen-root ${transitionDirection === 'back' ? 'anim-back' : ''}">
+      <div class="timer-hero-strip">
+        <div class="timer-letter-mini ${isComposite ? 'composite' : ''}" onclick="drawNewLetter()" title="${t.tapToChangeLetter}">
+          ${tile ? tile.displayLabel : '?'}
+        </div>
+
+        <div class="timer-ring-box">
+          <svg class="timer-ring-svg" viewBox="0 0 72 72">
+            <circle class="timer-ring-bg" cx="36" cy="36" r="${RING_RADIUS}"/>
+            <circle
+              id="stage3-timer-ring"
+              class="timer-ring-progress ${isUrgent || isDone ? 'urgent' : ''}"
+              cx="36"
+              cy="36"
+              r="${RING_RADIUS}"
+              stroke-dasharray="${RING_CIRCUMFERENCE}"
+              stroke-dashoffset="${dashOffset}"
+            />
+          </svg>
+          <span id="stage3-timer-digits" class="timer-ring-digits tabular ${isUrgent ? 'urgent' : ''}">${timeFormatted}</span>
+        </div>
+
+        <div class="timer-controls-col">
+          <div style="font-size: 0.72rem; font-weight: 800; color: ${isDone ? 'var(--rose)' : 'var(--text-muted)'};">
+            ${isDone ? t.timerDoneLabel : t.tabletopLimitsHint(gameState.players.length)}
+          </div>
+          <div class="timer-controls-row">
+            ${!gameState.isTimerRunning ? `
+              <button class="btn-primary btn-compact" onclick="resumeRoundTimer()">
+                ${UI_ICONS.play}
+                <span>${isDone ? `${gameState.timerDuration}${t.secSuffix}` : t.startBtn}</span>
+              </button>
+            ` : `
+              <button class="btn-secondary btn-compact" onclick="pauseTimer()">
+                ${UI_ICONS.pause}
+                <span>${t.pauseBtn}</span>
+              </button>
+            `}
+            <button class="btn-secondary btn-compact" onclick="addTimerSecs(15)">${t.add15sBtn}</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="tabletop-topics-grid">
+        ${gameState.players.map(p => {
+          const assignedDie = gameState.dice.find(d => d.assignedPlayerId === p.id);
+          const cat = assignedDie ? getLocalizedCategory(CATEGORIES_MAP.get(assignedDie.categoryId)) : null;
+          return `
+            <div class="tabletop-card" onclick="${cat ? `showCategoryModal('${cat.id}')` : ''}">
+              <div class="tabletop-accent-line" style="background-color: ${p.color};"></div>
+              <div class="tabletop-card-top">
+                <div class="tabletop-player">
+                  <span>${p.avatar}</span>
+                  <span class="tabletop-player-name">${escapeAttrValue(p.name)}</span>
+                </div>
+                <span class="tabletop-crystals tabular">${p.crystals}💎</span>
+              </div>
+              <div class="tabletop-card-mid">
+                <div class="tabletop-icon">${cat ? renderCategoryIcon(cat, 26) : '?'}</div>
+                <div class="tabletop-topic-name">${cat ? cat.shortName : t.notPicked}</div>
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+
+      <div class="screen-footer">
+        <button class="btn-primary btn-block ${isDone ? 'btn-amber' : ''}" onclick="proceedToScoring()">
+          <span>${isDone ? t.toScoringDoneCta : t.toScoringCta}</span>
+          ${UI_ICONS.arrowRight}
+        </button>
+      </div>
     </div>
   `;
 }
 
 function renderTimerDigits() {
   const digits = document.getElementById('stage3-timer-digits');
+  const ring = document.getElementById('stage3-timer-ring');
   const standaloneDigits = document.getElementById('standalone-digits');
-  const prog = document.getElementById('stage3-timer-progress');
+  const standaloneRing = document.getElementById('standalone-timer-ring');
+
   const minutes = Math.floor(gameState.timerSeconds / 60);
   const seconds = gameState.timerSeconds % 60;
   const formatted = `${minutes}:${seconds < 10 ? '0' : ''}${seconds}`;
   const isUrgent = gameState.timerSeconds <= 10 && gameState.timerSeconds > 0;
+  const ratio = Math.max(0, Math.min(1, gameState.timerSeconds / Math.max(1, gameState.timerDuration)));
 
   if (digits) {
     digits.textContent = formatted;
     digits.classList.toggle('urgent', isUrgent);
   }
+  if (ring) {
+    ring.style.strokeDashoffset = `${RING_CIRCUMFERENCE * (1 - ratio)}`;
+    ring.classList.toggle('urgent', isUrgent || gameState.timerSeconds === 0);
+  }
   if (standaloneDigits) {
     standaloneDigits.textContent = formatted;
     standaloneDigits.classList.toggle('urgent', isUrgent);
   }
-  if (prog) {
-    prog.style.width = `${(gameState.timerSeconds / gameState.timerDuration) * 100}%`;
+  if (standaloneRing) {
+    standaloneRing.style.strokeDashoffset = `${STANDALONE_CIRCUMFERENCE * (1 - ratio)}`;
+    standaloneRing.classList.toggle('urgent', isUrgent || gameState.timerSeconds === 0);
   }
 }
 
-function startTimerAndScroll() {
+function resumeRoundTimer() {
   if (gameState.timerSeconds === 0) {
     gameState.timerSeconds = gameState.timerDuration;
   }
   gameState.isTimerRunning = true;
+  if (wakeLock.enabled) wakeLock.request();
   sounds.playClick();
   saveState();
   renderApp();
-
-  // Auto-scroll to topics section on timer start (Requirement 4)
-  setTimeout(() => {
-    const topics = document.getElementById('stage3-topics-section');
-    if (topics) topics.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  }, 120);
 }
 
 function startStandaloneTimer() {
@@ -1654,6 +2030,7 @@ function startStandaloneTimer() {
     gameState.timerSeconds = gameState.timerDuration;
   }
   gameState.isTimerRunning = true;
+  if (wakeLock.enabled) wakeLock.request();
   sounds.playClick();
   saveState();
   renderApp();
@@ -1686,144 +2063,80 @@ function setStandaloneDuration(secs) {
 function addTimerSecs(secs) {
   sounds.playClick();
   gameState.timerSeconds += secs;
+  if (gameState.timerSeconds > gameState.timerDuration) {
+    gameState.timerDuration = gameState.timerSeconds;
+  }
   saveState();
   renderTimerDigits();
 }
 
-function drawNewLetter() {
-  sounds.playClick();
-  if (gameState.deck.length === 0) {
-    gameState.deck = shuffle(getLetterDeckTemplate());
-  }
-  gameState.currentLetterTile = mapTileToLang(gameState.deck.shift(), currentLang);
-  saveState();
-  renderApp();
-}
-
 function proceedToScoring() {
   gameState.isTimerRunning = false;
-  sounds.playClick();
-  setStage('stage_scoring');
+  setStage('stage_scoring', 'forward');
 }
 
 // =============================================================================
-// 12. STAGE 4: SCORING (DUAL CRYSTAL SCORE DISPLAY)
+// 15. SCREEN 6: SCORING (Fits All 2–6 Players on One Screen)
 // =============================================================================
-
-let lastVictorySoundKey = null;
 
 function renderStageScoring(container) {
   const t = str();
   const firstPlayer = gameState.players[gameState.activeFirstPlayerIndex] || gameState.players[0];
   const winner = gameState.players.find(p => p.crystals >= gameState.targetCrystals);
-
-  if (winner) {
-    const key = `${gameState.roundNumber}:${winner.id}`;
-    if (lastVictorySoundKey !== key) {
-      lastVictorySoundKey = key;
-      sounds.playVictory();
-    }
-  } else {
-    lastVictorySoundKey = null;
-  }
-
-  const roundTotalScored = gameState.players.reduce((sum, p) => sum + (p.roundCrystals || 0), 0);
+  const compact2Col = gameState.players.length >= 5;
 
   container.innerHTML = `
-    <div class="card card-banner">
-      <div class="banner-header">
-        <div class="banner-title-wrap">
-          <div class="stage-num-badge">4</div>
+    <div class="screen-root ${transitionDirection === 'back' ? 'anim-back' : ''}">
+      <div class="screen-header-row">
+        <div class="screen-title-group">
+          <button class="btn-back-circle" onclick="setStage('stage_timer', 'back')" title="${t.backBtn}" aria-label="${t.backBtn}">
+            ${UI_ICONS.arrowLeft}
+          </button>
           <div>
-            <h2 class="stage-title">${t.stage4Title}</h2>
-            <div class="stage-desc">${t.stage4Desc}</div>
+            <h2 class="screen-title">${t.scoringTitle(gameState.roundNumber)}</h2>
           </div>
         </div>
-        <button class="icon-btn" onclick="openRulesModal()" title="${t.rulesTitleAttr}">${UI_ICONS.help}</button>
+        <span style="font-size: 0.78rem; font-weight: 900; color: var(--amber-ink);" class="tabular">${t.targetLabel(gameState.targetCrystals)}</span>
       </div>
 
-      <div style="background-color: var(--bg-card); padding: 8px 10px; border-radius: var(--radius-md); font-size: 0.72rem; line-height: 1.4; border: 1px solid var(--border-color);">
-        <div>${t.stage4Step1(firstPlayer.avatar, firstPlayer.name)}</div>
-        <div>${t.stage4Step2}</div>
-        <div>${t.stage4Step3}</div>
-      </div>
-    </div>
-
-    <!-- Winner Celebration Banner -->
-    ${winner ? `
-      <div class="card" style="background: linear-gradient(135deg, #f59e0b, #ea580c); color: #ffffff; text-align: center; padding: 1.25rem;">
-        <div style="font-size: 2.2rem;">🏆 💎 🎉</div>
-        <h3 style="font-size: 1.25rem; font-weight: 900; margin: 4px 0;">${t.winnerTitle(winner.avatar, winner.name)}</h3>
-        <p style="font-size: 0.8rem; opacity: 0.95;">${t.winnerSubtitle(winner.crystals, gameState.targetCrystals)}</p>
-        <div style="margin-top: 10px;">
-          <button class="btn-primary" style="background: #ffffff; color: #0f172a;" onclick="resetEntireGame()">
-            ${t.startNewGameBtn}
-          </button>
-        </div>
-      </div>
-    ` : ''}
-
-    <!-- Players Scoring Cards with DUAL CRYSTAL INDICATORS -->
-    <div class="card">
-      <div style="display: flex; align-items: center; justify-content: space-between; font-size: 0.72rem;">
-        <span style="font-weight: 900; text-transform: uppercase; color: var(--text-muted);">
-          ${t.playersScoreLabel}
-        </span>
-        <div style="display: flex; align-items: center; gap: 6px;">
-          ${roundTotalScored > 0 ? `
-            <span style="background: var(--teal-light); color: var(--teal-hover); padding: 1px 8px; border-radius: 999px; font-weight: 900;">
-              ${t.roundTotalBadge(roundTotalScored)}
-            </span>
-          ` : ''}
-          <span style="font-weight: 900; color: var(--amber-hover);">
-            ${t.targetLabel(gameState.targetCrystals)}
-          </span>
-        </div>
+      <div class="scoring-hint-line">
+        <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${t.scoringTurnHint(firstPlayer.avatar, escapeAttrValue(firstPlayer.name))}</span>
+        <button class="icon-btn" style="width: 30px; height: 30px;" onclick="openRulesModal()" aria-label="${t.settingsRulesTitle}">${UI_ICONS.help}</button>
       </div>
 
-      <div class="scoring-grid">
-        ${gameState.players.map((p, idx) => {
+      <div class="scoring-grid ${compact2Col ? 'compact-2col' : ''}">
+        ${gameState.players.map((p) => {
           const assignedDie = gameState.dice.find(d => d.assignedPlayerId === p.id);
           const cat = assignedDie ? getLocalizedCategory(CATEGORIES_MAP.get(assignedDie.categoryId)) : null;
-          const isFirst = idx === gameState.activeFirstPlayerIndex;
-          const progress = Math.min(100, (p.crystals / gameState.targetCrystals) * 100);
+          const progress = Math.min(100, (p.crystals / Math.max(1, gameState.targetCrystals)) * 100);
           const roundCrystals = p.roundCrystals || 0;
+          const reachedTarget = p.crystals >= gameState.targetCrystals;
 
           return `
-            <div class="scoring-item-card">
-              <div class="scoring-top-row">
-                <div style="display: flex; align-items: center; gap: 8px; min-width: 0;">
-                  <span style="font-size: 1.4rem; flex-shrink: 0;">${p.avatar}</span>
+            <div id="score-card-${p.id}" class="score-card ${reachedTarget ? 'leader' : ''}">
+              <div class="score-card-top">
+                <div class="score-player-info">
+                  <span class="score-avatar">${p.avatar}</span>
                   <div style="min-width: 0;">
-                    <div style="display: flex; align-items: center; gap: 4px;">
-                      <span style="font-size: 0.82rem; font-weight: 900; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${p.name}</span>
-                      ${isFirst ? `<span style="font-size: 0.62rem; background: var(--teal-light); color: var(--teal-hover); padding: 1px 4px; border-radius: 4px; font-weight: 800;">${t.firstBadge}</span>` : ''}
-                    </div>
-                    <div style="font-size: 0.7rem; color: var(--teal-primary); font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
-                      ${cat ? cat.shortName : t.noTopic}
-                    </div>
+                    <div class="score-name">${escapeAttrValue(p.name)}</div>
+                    <div class="score-topic">${cat ? cat.shortName : t.noTopic}</div>
                   </div>
                 </div>
 
-                <div style="display: flex; align-items: center; gap: 4px; flex-shrink: 0;">
-                  <button class="btn-crystal-mod" onclick="modifyCrystals('${p.id}', -1)" ${p.crystals <= 0 ? 'disabled style="opacity: 0.3;"' : ''}>
+                <div class="score-mod-btns">
+                  <button class="btn-gem-step" onclick="modifyCrystals('${p.id}', -1)" ${p.crystals <= 0 ? 'disabled' : ''} aria-label="-1">
                     ${UI_ICONS.minus}
                   </button>
-                  <button class="btn-crystal-mod plus" onclick="modifyCrystals('${p.id}', 1)" title="${t.addCrystalTitle}">
+                  <button class="btn-gem-step plus" onclick="modifyCrystals('${p.id}', 1)" title="${t.addCrystalTitle}" aria-label="+1">
                     ${UI_ICONS.plus}
                   </button>
                 </div>
               </div>
 
-              <!-- Clear Dual Crystal Indicators (Round Score vs Total Score) -->
-              <div class="scoring-dual-badges">
-                <div class="badge-round-score">
-                  <span style="font-size: 0.65rem; text-transform: uppercase;">${t.inRoundLabel}</span>
-                  <span style="font-family: monospace; font-size: 0.82rem; font-weight: 900;">+${roundCrystals} 💎</span>
-                </div>
-                <div class="badge-total-score">
-                  <span style="font-size: 0.65rem; text-transform: uppercase;">${t.totalLabel}</span>
-                  <span style="font-family: monospace; font-size: 0.82rem; font-weight: 900;">${p.crystals} / ${gameState.targetCrystals} 💎</span>
+              <div class="score-controls-row">
+                <div class="score-numbers">
+                  <span class="score-total-val tabular">${p.crystals} / ${gameState.targetCrystals} 💎</span>
+                  <span class="score-round-delta tabular">${roundCrystals > 0 ? `+${roundCrystals}` : '0'}</span>
                 </div>
               </div>
 
@@ -1834,37 +2147,53 @@ function renderStageScoring(container) {
           `;
         }).join('')}
       </div>
-    </div>
 
-    <!-- Next Round CTA -->
-    ${!winner ? `
-      <div style="display: flex; justify-content: flex-end; padding-top: 2px;">
-        <button class="btn-primary btn-block" onclick="nextRoundAction()">
-          <span>${t.nextRoundCta(gameState.roundNumber + 1)}</span>
-          ${UI_ICONS.rotate}
-        </button>
+      <div class="screen-footer">
+        ${winner ? `
+          <button class="btn-primary btn-amber btn-block" onclick="setStage('stage_victory', 'forward')">
+            <span>${t.toVictoryCta}</span>
+            ${UI_ICONS.arrowRight}
+          </button>
+        ` : `
+          <button class="btn-primary btn-block" onclick="nextRoundAction()">
+            <span>${t.nextRoundCta(gameState.roundNumber + 1)}</span>
+            ${UI_ICONS.rotate}
+          </button>
+        `}
       </div>
-    ` : ''}
+    </div>
   `;
+}
+
+function spawnCrystalFloat(playerId) {
+  const card = document.getElementById(`score-card-${playerId}`);
+  if (!card) return;
+  const pop = document.createElement('span');
+  pop.className = 'floating-gem-pop';
+  pop.textContent = '+1 💎';
+  card.appendChild(pop);
+  setTimeout(() => pop.remove(), 700);
 }
 
 function modifyCrystals(playerId, delta) {
   const p = gameState.players.find(x => x.id === playerId);
-  if (p) {
-    p.crystals = Math.max(0, p.crystals + delta);
-    p.roundCrystals = Math.max(0, (p.roundCrystals || 0) + delta);
-    if (delta > 0) sounds.playGemChime();
-    saveState();
-    renderApp();
+  if (!p) return;
+  p.crystals = Math.max(0, p.crystals + delta);
+  p.roundCrystals = Math.max(0, (p.roundCrystals || 0) + delta);
+  if (delta > 0) sounds.playGemChime();
+  else sounds.playClick();
+  saveState();
+  renderApp();
+  if (delta > 0) {
+    requestAnimationFrame(() => spawnCrystalFloat(playerId));
   }
 }
 
 function nextRoundAction() {
-  sounds.playClick();
+  sounds.playDiceRoll();
   lastVictorySoundKey = null;
   gameState.roundNumber++;
   gameState.activeFirstPlayerIndex = (gameState.activeFirstPlayerIndex + 1) % gameState.players.length;
-  gameState.currentStage = 'stage_dice';
   gameState.currentLetterTile = null;
   gameState.timerSeconds = gameState.timerDuration;
   gameState.isTimerRunning = false;
@@ -1873,196 +2202,86 @@ function nextRoundAction() {
     p.assignedCategoryId = null;
   });
 
-  // Roll new dice from their respective 20 sides
-  gameState.dice = [1, 2, 3, 4, 5, 6].map(dieNum => {
-    const sides = OFFICIAL_DICE_SIDES[dieNum] || ['cook_dishes'];
-    const randomSide = sides[Math.floor(Math.random() * sides.length)];
-    return {
-      id: dieNum,
-      categoryId: randomSide,
-      assignedPlayerId: null,
-      availableCategoryIds: sides
-    };
-  });
-
-  saveState();
-  renderApp();
-  window.scrollTo({ top: 0, behavior: 'instant' });
+  gameState.dice = createDefaultDice();
+  rollingAllDice = true;
+  setStage('stage_dice', 'forward');
 }
 
 // =============================================================================
-// 13. MODALS (RULES, 20 FACES, SYMBOL INFO, ROSTER, RESET)
+// 16. SCREEN 7: VICTORY PODIUM
 // =============================================================================
 
-function openRulesModal() {
-  sounds.playClick();
-  document.getElementById('rules-modal').classList.add('open');
-}
+function renderStageVictory(container) {
+  const t = str();
+  const sorted = [...gameState.players].sort((a, b) => b.crystals - a.crystals);
+  const winner = sorted[0];
 
-function closeRulesModal() {
-  sounds.playClick();
-  document.getElementById('rules-modal').classList.remove('open');
-}
-
-let activeCategoryForModalId = null;
-let activeDieForModalId = null;
-
-function showCategoryModal(categoryId, silent = false) {
-  const cat = getLocalizedCategory(CATEGORIES_MAP.get(categoryId));
-  if (!cat) return;
-  activeCategoryForModalId = categoryId;
-  if (!silent) sounds.playClick();
-  document.getElementById('symbol-title').textContent = cat.name;
-  document.getElementById('symbol-desc').textContent = cat.desc;
-
-  const acceptWrap = document.getElementById('symbol-accept-wrap');
-  const acceptText = document.getElementById('symbol-accept-text');
-  if (acceptWrap && acceptText) {
-    if (cat.acceptHint) {
-      acceptText.textContent = cat.acceptHint;
-      acceptWrap.style.display = 'block';
-    } else {
-      acceptText.textContent = '';
-      acceptWrap.style.display = 'none';
+  if (winner) {
+    const key = `${gameState.roundNumber}:${winner.id}:${winner.crystals}`;
+    if (lastVictorySoundKey !== key) {
+      lastVictorySoundKey = key;
+      sounds.playVictory();
     }
   }
 
-  document.getElementById('symbol-examples').innerHTML = cat.examples.map(ex => `<li><strong>${ex}</strong></li>`).join('');
-  document.getElementById('symbol-modal').classList.add('open');
-}
-
-function closeCategoryModal() {
-  sounds.playClick();
-  activeCategoryForModalId = null;
-  document.getElementById('symbol-modal').classList.remove('open');
-}
-
-function openDiceFacesModal(dieId, silent = false) {
-  if (!silent) sounds.playClick();
-  activeDieForModalId = dieId;
-  const die = gameState.dice.find(d => d.id === dieId);
-  if (!die) return;
-  const t = str();
-
-  document.getElementById('dice-faces-title').textContent = t.diceFacesTitle(die.id, die.availableCategoryIds.length);
-  const grid = document.getElementById('dice-faces-grid');
-  grid.innerHTML = die.availableCategoryIds.map((catId, idx) => {
-    const cat = getLocalizedCategory(CATEGORIES_MAP.get(catId));
-    if (!cat) return '';
-    const isActive = die.categoryId === catId;
-    return `
-      <div onclick="setDieFaceFromModal(${die.id}, '${cat.id}')" style="padding: 8px; border-radius: var(--radius-md); border: ${isActive ? '2px solid var(--teal-primary)' : '1px solid var(--border-color)'}; background: ${isActive ? 'var(--teal-light)' : 'var(--bg-card-sub)'}; cursor: pointer; text-align: center; display: flex; flex-direction: column; align-items: center; justify-content: space-between;">
-        <div style="font-size: 0.65rem; color: var(--text-muted); font-weight: 700;">#${idx + 1}</div>
-        <div style="width: 32px; height: 32px; margin: 4px 0; display: flex; align-items: center; justify-content: center;">
-          ${renderCategoryIcon(cat, 26)}
-        </div>
-        <div style="font-size: 0.72rem; font-weight: 900; line-height: 1.1;">${cat.shortName}</div>
-        <div style="font-size: 0.65rem; color: var(--teal-primary); font-weight: 800; margin-top: 4px;">
-          ${isActive ? t.diceFaceActive : t.diceFacePick}
-        </div>
-      </div>
-    `;
+  const confettiColors = ['#fbbf24', '#14b8a6', '#f43f5e', '#38bdf8', '#a855f7'];
+  const confettiMarkup = Array.from({ length: 18 }).map((_, i) => {
+    const left = ((i * 19) % 96) + 2;
+    const delay = ((i % 6) * 0.35).toFixed(2);
+    const dur = (2.4 + (i % 4) * 0.45).toFixed(2);
+    const color = confettiColors[i % confettiColors.length];
+    return `<span class="confetti-piece" style="left:${left}%; background:${color}; --delay:${delay}s; --dur:${dur}s;"></span>`;
   }).join('');
 
-  document.getElementById('dice-faces-modal').classList.add('open');
-}
+  container.innerHTML = `
+    <div class="screen-root victory-stage">
+      <div class="confetti-layer" aria-hidden="true">${confettiMarkup}</div>
 
-function setDieFaceFromModal(dieId, catId) {
-  sounds.playPickDie();
-  const die = gameState.dice.find(d => d.id === dieId);
-  if (die) {
-    die.categoryId = catId;
-    saveState();
-    renderApp();
-  }
-  closeDiceFacesModal();
-}
+      <div class="victory-hero-card">
+        <div class="victory-trophy">🏆</div>
+        <div class="victory-kicker">${t.victoryKicker}</div>
+        <h2 class="victory-winner-name">${winner ? `${winner.avatar} ${escapeAttrValue(winner.name)}` : ''}</h2>
+        <div class="victory-sub">${winner ? t.victorySubtitle(winner.crystals, gameState.targetCrystals) : ''}</div>
+      </div>
 
-function closeDiceFacesModal() {
-  activeDieForModalId = null;
-  document.getElementById('dice-faces-modal').classList.remove('open');
-}
-
-function openRosterModal(silent = false) {
-  if (!silent) sounds.playClick();
-  const t = str();
-  const past = loadPastPlayers();
-  const currentNames = new Set(gameState.players.map(p => p.name.trim().toLowerCase()));
-  const list = document.getElementById('roster-list');
-
-  if (past.length === 0) {
-    list.innerHTML = `<div style="text-align: center; padding: 1.5rem; font-size: 0.75rem; color: var(--text-muted);">${t.rosterEmpty}</div>`;
-  } else {
-    list.innerHTML = past.map(p => {
-      const isAlreadyIn = currentNames.has(p.name.trim().toLowerCase());
-      return `
-        <div style="padding: 8px 10px; border-radius: var(--radius-md); border: 1px solid var(--border-color); background: var(--bg-card-sub); display: flex; align-items: center; justify-content: space-between;">
-          <div style="display: flex; align-items: center; gap: 8px;">
-            <span style="font-size: 1.2rem;">${p.avatar}</span>
-            <div>
-              <div style="font-size: 0.8rem; font-weight: 900;">${p.name}</div>
-              <div style="font-size: 0.65rem; color: var(--text-muted);">${isAlreadyIn ? t.rosterAlreadyIn : t.rosterSaved}</div>
+      <div class="standings-card">
+        <div style="font-size: 0.78rem; font-weight: 800; color: var(--text-muted);">${t.victoryRankingTitle}</div>
+        ${sorted.map((p, idx) => `
+          <div class="standing-row ${idx === 0 ? 'rank-1' : ''}">
+            <div style="display: flex; align-items: center; gap: 9px; min-width: 0;">
+              <span class="tabular" style="font-weight: 900; color: var(--text-muted); width: 20px;">#${idx + 1}</span>
+              <span style="font-size: 1.25rem;">${p.avatar}</span>
+              <span style="font-size: 0.9rem; font-weight: 900; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${escapeAttrValue(p.name)}</span>
             </div>
+            <span class="tabular" style="font-size: 0.92rem; font-weight: 900; color: var(--amber-ink);">${p.crystals} 💎</span>
           </div>
-          <div style="display: flex; align-items: center; gap: 4px;">
-            ${!isAlreadyIn && (gameState.players.length < 6 || gameState.players.some(player => isPlaceholderPlayerName(player.name))) ? `
-              <button class="btn-primary" style="padding: 4px 8px; font-size: 0.7rem; min-height: 32px;" onclick="addPlayerFromRoster('${p.name}', '${p.avatar}', '${p.color}'); openRosterModal(true);">
-                ${t.addPlayerBtn}
-              </button>
-            ` : ''}
-            <button class="btn-remove-player" onclick="deleteFromRoster('${p.name}')" title="${t.removeBtnTitle}">${UI_ICONS.trash}</button>
-          </div>
-        </div>
-      `;
-    }).join('');
-  }
+        `).join('')}
+      </div>
 
-  document.getElementById('roster-modal').classList.add('open');
-}
-
-function deleteFromRoster(name) {
-  sounds.playClick();
-  removePlayerFromRoster(name);
-  openRosterModal(true);
-  renderApp();
-}
-
-function closeRosterModal() {
-  document.getElementById('roster-modal').classList.remove('open');
-}
-
-function openResetModal() {
-  sounds.playClick();
-  document.getElementById('reset-modal').classList.add('open');
-}
-
-function closeResetModal() {
-  sounds.playClick();
-  document.getElementById('reset-modal').classList.remove('open');
-}
-
-function resetEntireGame() {
-  sounds.playClick();
-  lastVictorySoundKey = null;
-  gameState = createDefaultState(gameState.players);
-  saveState();
-  closeResetModal();
-  setAppView('game');
-  renderApp();
-  window.scrollTo({ top: 0, behavior: 'instant' });
+      <div class="screen-footer" style="flex-direction: column;">
+        <button class="btn-primary btn-block" onclick="resetEntireGame()">
+          <span>${t.playAgainSameBtn}</span>
+        </button>
+        <button class="btn-secondary btn-block" onclick="goToHomeFromModal()">
+          <span>${t.backHomeBtn}</span>
+        </button>
+      </div>
+    </div>
+  `;
 }
 
 // =============================================================================
-// 14. STANDALONE TIMER & 180 SYMBOLS LIBRARY VIEWS
+// 17. UTILITY SCREENS: STANDALONE TIMER & 192 SYMBOLS REFERENCE
 // =============================================================================
 
-let symbolsFilter = 'all'; // 'all' | 'home_life' | 'emotions_actions' | 'trends_geek' | 'family_kids'
+let symbolsFilter = 'all';
 let symbolsSearchQuery = '';
 
 function escapeAttrValue(value) {
   return String(value || '')
     .replace(/&/g, '&amp;')
     .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;');
 }
@@ -2073,37 +2292,64 @@ function renderStandaloneTimer(container) {
   const minutes = Math.floor(gameState.timerSeconds / 60);
   const seconds = gameState.timerSeconds % 60;
   const formatted = `${minutes}:${seconds < 10 ? '0' : ''}${seconds}`;
+  const ratio = Math.max(0, Math.min(1, gameState.timerSeconds / Math.max(1, gameState.timerDuration)));
+  const dashOffset = STANDALONE_CIRCUMFERENCE * (1 - ratio);
 
   container.innerHTML = `
-    <div class="card" style="text-align: center; padding: 2rem 1rem;">
-      <h2 style="font-size: 1.15rem; font-weight: 900; margin-bottom: 0.25rem;">${t.standaloneTitle}</h2>
-      <p style="font-size: 0.75rem; color: var(--text-muted); max-width: 420px; margin: 0 auto 1rem;">
-        ${t.standaloneDesc}
-      </p>
-
-      <div id="standalone-digits" class="${isUrgent ? 'urgent' : ''}" style="font-family: monospace; font-size: 4.5rem; font-weight: 900; margin: 0.5rem 0; line-height: 1;">
-        ${formatted}
+    <div class="screen-root ${transitionDirection === 'back' ? 'anim-back' : ''}">
+      <div class="screen-header-row">
+        <div class="screen-title-group">
+          <button class="btn-back-circle" onclick="exitUtilityView()" title="${t.backBtn}" aria-label="${t.backBtn}">
+            ${UI_ICONS.arrowLeft}
+          </button>
+          <div>
+            <h2 class="screen-title">${t.standaloneTitle}</h2>
+            <div class="screen-subtitle">${t.standaloneDesc}</div>
+          </div>
+        </div>
       </div>
 
-      <div style="display: flex; justify-content: center; gap: 8px; margin-bottom: 1.25rem; flex-wrap: wrap;">
-        ${!gameState.isTimerRunning ? `
-          <button class="btn-primary" style="padding: 10px 20px;" onclick="startStandaloneTimer()">
-            ${UI_ICONS.play} <span>${gameState.timerSeconds === 0 ? `${gameState.timerDuration}${t.secSuffix}` : t.startBtn}</span>
-          </button>
-        ` : `
-          <button class="btn-primary" style="padding: 10px 16px; background: var(--bg-card-sub); color: var(--text-main);" onclick="pauseTimer()">
-            ${UI_ICONS.pause} <span>${t.pauseBtn}</span>
-          </button>
-        `}
-        <button class="btn-primary" style="padding: 10px 16px; background: var(--bg-card-sub); color: var(--text-main);" onclick="resetStandaloneTimer()">
-          ${UI_ICONS.rotate} <span>${t.resetTimerBtn(gameState.timerDuration)}</span>
-        </button>
-      </div>
+      <div class="standalone-timer-body">
+        <div class="standalone-ring-wrap">
+          <svg class="standalone-ring-svg" viewBox="0 0 200 200">
+            <circle class="timer-ring-bg" cx="100" cy="100" r="${STANDALONE_RADIUS}" stroke-width="10"/>
+            <circle
+              id="standalone-timer-ring"
+              class="timer-ring-progress ${isUrgent || gameState.timerSeconds === 0 ? 'urgent' : ''}"
+              cx="100"
+              cy="100"
+              r="${STANDALONE_RADIUS}"
+              stroke-width="10"
+              stroke-dasharray="${STANDALONE_CIRCUMFERENCE}"
+              stroke-dashoffset="${dashOffset}"
+            />
+          </svg>
+          <div id="standalone-digits" class="standalone-digits tabular ${isUrgent ? 'urgent' : ''}">${formatted}</div>
+        </div>
 
-      <div style="display: flex; justify-content: center; gap: 6px;">
-        <button class="target-pill ${gameState.timerDuration === 60 ? 'active' : ''}" onclick="setStandaloneDuration(60)">${t.dur60}</button>
-        <button class="target-pill ${gameState.timerDuration === 90 ? 'active' : ''}" onclick="setStandaloneDuration(90)">${t.dur90}</button>
-        <button class="target-pill ${gameState.timerDuration === 120 ? 'active' : ''}" onclick="setStandaloneDuration(120)">${t.dur120}</button>
+        <div class="segmented-group">
+          <button class="seg-btn ${gameState.timerDuration === 60 ? 'active' : ''}" onclick="setStandaloneDuration(60)">${t.dur60}</button>
+          <button class="seg-btn ${gameState.timerDuration === 90 ? 'active' : ''}" onclick="setStandaloneDuration(90)">${t.dur90}</button>
+          <button class="seg-btn ${gameState.timerDuration === 120 ? 'active' : ''}" onclick="setStandaloneDuration(120)">${t.dur120}</button>
+        </div>
+
+        <div style="display: flex; gap: 8px; width: 100%; max-width: 340px;">
+          ${!gameState.isTimerRunning ? `
+            <button class="btn-primary btn-block" onclick="startStandaloneTimer()">
+              ${UI_ICONS.play}
+              <span>${gameState.timerSeconds === 0 ? `${gameState.timerDuration}${t.secSuffix}` : t.startBtn}</span>
+            </button>
+          ` : `
+            <button class="btn-secondary btn-block" onclick="pauseTimer()">
+              ${UI_ICONS.pause}
+              <span>${t.pauseBtn}</span>
+            </button>
+          `}
+          <button class="btn-secondary" onclick="addTimerSecs(15)">${t.add15sBtn}</button>
+          <button class="btn-secondary" onclick="resetStandaloneTimer()" title="${t.resetTimerBtn(gameState.timerDuration)}" aria-label="${t.resetTimerBtn(gameState.timerDuration)}">
+            ${UI_ICONS.rotate}
+          </button>
+        </div>
       </div>
     </div>
   `;
@@ -2140,25 +2386,24 @@ function renderSymbolsResults() {
       const cats = getFilteredSymbolsForDie(dieNum);
       if (cats.length === 0) return '';
       return `
-        <section class="symbols-die-group">
-          <div class="symbols-die-title" style="font-size: 0.8rem; font-weight: 900; color: var(--text-main); display: flex; align-items: center; gap: 6px;">
-            <span style="background: var(--teal-primary); color: #fff; border-radius: 4px; padding: 1px 6px; font-size: 0.7rem;">#${dieNum}</span>
+        <section class="symbols-die-section">
+          <div class="symbols-die-heading">
+            <span>#${dieNum}</span>
+            <span>·</span>
             <span>${t.facesCountLabel(getDieTitle(dieNum), cats.length)}</span>
           </div>
 
-          <div class="symbols-topics-grid">
+          <div class="symbols-grid">
             ${cats.map(c => `
-              <div class="card symbols-topic-card" onclick="showCategoryModal('${c.id}')">
-                <div class="symbols-topic-content" style="display: flex; align-items: center; gap: 8px;">
-                  <div style="width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; flex-shrink: 0;">
-                    ${renderCategoryIcon(c, 26)}
-                  </div>
-                  <div style="min-width: 0;">
-                    <div style="font-size: 0.75rem; font-weight: 900; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${c.name}</div>
-                    <div style="font-size: 0.68rem; color: var(--teal-primary); font-weight: 800;">${c.shortName}</div>
-                  </div>
+              <button class="symbol-lib-item" onclick="showCategoryModal('${c.id}')">
+                <div style="width: 34px; height: 34px; display: flex; align-items: center; justify-content: center; flex-shrink: 0;">
+                  ${renderCategoryIcon(c, 26)}
                 </div>
-              </div>
+                <div style="min-width: 0; flex: 1;">
+                  <div style="font-size: 0.82rem; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${c.name}</div>
+                  <div style="font-size: 0.72rem; color: var(--teal-ink); font-weight: 700;">${c.shortName}</div>
+                </div>
+              </button>
             `).join('')}
           </div>
         </section>
@@ -2168,9 +2413,9 @@ function renderSymbolsResults() {
 
   if (sections.length === 0) {
     resultsEl.innerHTML = `
-      <div class="card" style="text-align: center; padding: 1.5rem 1rem; display: flex; flex-direction: column; align-items: center; gap: 0.75rem;">
-        <p style="font-size: 0.8rem; color: var(--text-muted);">${t.symbolsEmptyText}</p>
-        <button class="btn-secondary" onclick="resetSymbolsFilter()">${t.symbolsResetFilterBtn}</button>
+      <div style="text-align: center; padding: 2rem 1rem; display: flex; flex-direction: column; align-items: center; gap: 10px;">
+        <p style="font-size: 0.84rem; color: var(--text-muted);">${t.symbolsEmptyText}</p>
+        <button class="btn-secondary btn-compact" onclick="resetSymbolsFilter()">${t.symbolsResetFilterBtn}</button>
       </div>
     `;
     return;
@@ -2219,13 +2464,20 @@ function renderSymbolsLibrary(container) {
   ];
 
   container.innerHTML = `
-    <div class="card card-banner">
-      <h2 class="stage-title">${t.symbolsLibTitle(totalCount, facesPerDie)}</h2>
-      <p style="font-size: 0.72rem; color: var(--text-muted);">
-        ${t.symbolsLibDesc(facesPerDie)}
-      </p>
+    <div class="screen-root ${transitionDirection === 'back' ? 'anim-back' : ''}">
+      <div class="screen-header-row">
+        <div class="screen-title-group">
+          <button class="btn-back-circle" onclick="exitUtilityView()" title="${t.backBtn}" aria-label="${t.backBtn}">
+            ${UI_ICONS.arrowLeft}
+          </button>
+          <div>
+            <h2 class="screen-title">${t.symbolsLibTitle(totalCount)}</h2>
+            <div class="screen-subtitle">${t.symbolsLibDesc(facesPerDie)}</div>
+          </div>
+        </div>
+      </div>
 
-      <div class="symbols-toolbar">
+      <div class="symbols-toolbar-card">
         <input
           id="symbols-search-input"
           class="symbols-search-input"
@@ -2244,16 +2496,193 @@ function renderSymbolsLibrary(container) {
           `).join('')}
         </div>
       </div>
-    </div>
 
-    <div id="symbols-library-results" style="display: flex; flex-direction: column; gap: 0.75rem;"></div>
+      <div id="symbols-library-results" class="symbols-scroll-area"></div>
+    </div>
   `;
 
   renderSymbolsResults();
 }
 
 // =============================================================================
-// 15. PWA INSTALLATION, OFFLINE CACHE & REINSTALL (ISOLATED PER GITHUB PAGES APP)
+// 18. MODALS (RULES, FACES, SYMBOL INFO, ROSTER, EXIT/RESET)
+// =============================================================================
+
+function openRulesModal() {
+  sounds.playClick();
+  document.getElementById('rules-modal')?.classList.add('open');
+}
+
+function closeRulesModal() {
+  sounds.playClick();
+  document.getElementById('rules-modal')?.classList.remove('open');
+}
+
+let activeCategoryForModalId = null;
+let activeDieForModalId = null;
+
+function showCategoryModal(categoryId, silent = false) {
+  const cat = getLocalizedCategory(CATEGORIES_MAP.get(categoryId));
+  if (!cat) return;
+  activeCategoryForModalId = categoryId;
+  if (!silent) sounds.playClick();
+  document.getElementById('symbol-title').textContent = cat.name;
+  document.getElementById('symbol-desc').textContent = cat.desc;
+
+  const acceptWrap = document.getElementById('symbol-accept-wrap');
+  const acceptText = document.getElementById('symbol-accept-text');
+  if (acceptWrap && acceptText) {
+    if (cat.acceptHint) {
+      acceptText.textContent = cat.acceptHint;
+      acceptWrap.style.display = 'block';
+    } else {
+      acceptText.textContent = '';
+      acceptWrap.style.display = 'none';
+    }
+  }
+
+  document.getElementById('symbol-examples').innerHTML = cat.examples.map(ex => `<li><strong>${ex}</strong></li>`).join('');
+  document.getElementById('symbol-modal')?.classList.add('open');
+}
+
+function closeCategoryModal() {
+  sounds.playClick();
+  activeCategoryForModalId = null;
+  document.getElementById('symbol-modal')?.classList.remove('open');
+}
+
+function openDiceFacesModal(dieId, silent = false) {
+  if (!silent) sounds.playClick();
+  activeDieForModalId = dieId;
+  const die = gameState.dice.find(d => d.id === dieId);
+  if (!die) return;
+  const t = str();
+
+  document.getElementById('dice-faces-title').textContent = t.diceFacesTitle(die.id, die.availableCategoryIds.length);
+  const grid = document.getElementById('dice-faces-grid');
+  grid.innerHTML = die.availableCategoryIds.map((catId, idx) => {
+    const cat = getLocalizedCategory(CATEGORIES_MAP.get(catId));
+    if (!cat) return '';
+    const isActive = die.categoryId === catId;
+    return `
+      <div class="face-option-card ${isActive ? 'active' : ''}" onclick="setDieFaceFromModal(${die.id}, '${cat.id}')">
+        <div class="tabular" style="font-size: 0.66rem; color: var(--text-muted); font-weight: 800;">#${idx + 1}</div>
+        <div style="width: 30px; height: 30px; display: flex; align-items: center; justify-content: center;">
+          ${renderCategoryIcon(cat, 26)}
+        </div>
+        <div style="font-size: 0.74rem; font-weight: 800; line-height: 1.15;">${cat.shortName}</div>
+        <div style="font-size: 0.66rem; color: var(--teal-ink); font-weight: 800;">
+          ${isActive ? t.diceFaceActive : t.diceFacePick}
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  document.getElementById('dice-faces-modal')?.classList.add('open');
+}
+
+function setDieFaceFromModal(dieId, catId) {
+  sounds.playPickDie();
+  const die = gameState.dice.find(d => d.id === dieId);
+  if (die) {
+    die.categoryId = catId;
+    rollingSingleDieId = dieId;
+    saveState();
+    renderApp();
+  }
+  closeDiceFacesModal();
+}
+
+function closeDiceFacesModal() {
+  activeDieForModalId = null;
+  document.getElementById('dice-faces-modal')?.classList.remove('open');
+}
+
+function openRosterModal(silent = false) {
+  if (!silent) sounds.playClick();
+  const t = str();
+  const past = loadPastPlayers();
+  const currentNames = new Set(gameState.players.map(p => p.name.trim().toLowerCase()));
+  const list = document.getElementById('roster-list');
+
+  if (past.length === 0) {
+    list.innerHTML = `<div style="text-align: center; padding: 1.5rem; font-size: 0.8rem; color: var(--text-muted);">${t.rosterEmpty}</div>`;
+  } else {
+    list.innerHTML = past.map(p => {
+      const isAlreadyIn = currentNames.has(p.name.trim().toLowerCase());
+      return `
+        <div class="roster-row">
+          <div style="display: flex; align-items: center; gap: 9px; min-width: 0;">
+            <span style="font-size: 1.25rem;">${p.avatar}</span>
+            <div style="min-width: 0;">
+              <div style="font-size: 0.84rem; font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${escapeAttrValue(p.name)}</div>
+              <div style="font-size: 0.68rem; color: var(--text-muted);">${isAlreadyIn ? t.rosterAlreadyIn : t.rosterSaved}</div>
+            </div>
+          </div>
+          <div style="display: flex; align-items: center; gap: 4px; flex-shrink: 0;">
+            ${!isAlreadyIn && (gameState.players.length < 6 || gameState.players.some(player => isPlaceholderPlayerName(player.name))) ? `
+              <button class="btn-primary btn-compact" onclick="addPlayerFromRoster('${escapeAttrValue(p.name)}', '${escapeAttrValue(p.avatar)}', '${escapeAttrValue(p.color)}'); openRosterModal(true);">
+                ${t.addPlayerBtn}
+              </button>
+            ` : ''}
+            <button class="btn-del-player" onclick="deleteFromRoster('${escapeAttrValue(p.name)}')" title="${t.removeBtnTitle}">${UI_ICONS.trash}</button>
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  document.getElementById('roster-modal')?.classList.add('open');
+}
+
+function deleteFromRoster(name) {
+  sounds.playClick();
+  removePlayerFromRoster(name);
+  openRosterModal(true);
+  renderApp();
+}
+
+function closeRosterModal() {
+  document.getElementById('roster-modal')?.classList.remove('open');
+}
+
+function openResetModal() {
+  sounds.playClick();
+  document.getElementById('reset-modal')?.classList.add('open');
+}
+
+function closeResetModal() {
+  sounds.playClick();
+  document.getElementById('reset-modal')?.classList.remove('open');
+}
+
+function goToHomeFromModal() {
+  closeResetModal();
+  if (gameState.currentStage !== 'stage_home') {
+    gameState.resumeStage = gameState.currentStage;
+  }
+  gameState.isTimerRunning = false;
+  setStage('stage_home', 'back');
+}
+
+function resetEntireGame() {
+  sounds.playClick();
+  lastVictorySoundKey = null;
+  const savedTarget = gameState.targetCrystals;
+  const savedDuration = gameState.timerDuration;
+  gameState = createDefaultState(gameState.players, 'stage_players');
+  gameState.targetCrystals = savedTarget;
+  gameState.timerDuration = savedDuration;
+  gameState.timerSeconds = savedDuration;
+  saveState();
+  closeResetModal();
+  appView = 'game';
+  transitionDirection = 'forward';
+  renderApp();
+}
+
+// =============================================================================
+// 19. PWA INSTALLATION, OFFLINE CACHE & SAFE REINSTALL (ISOLATED GITHUB PAGES)
 // =============================================================================
 
 let deferredInstallPrompt = null;
@@ -2263,46 +2692,75 @@ function isStandaloneMode() {
 }
 
 function isIOSDevice() {
-  return /iphone|ipad|ipod/.test(window.navigator.userAgent.toLowerCase());
+  return /iphone|ipad|ipod/.test(window.navigator.userAgent.toLowerCase()) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 }
 
 function updatePWAInstallUI() {
-  const headerBtn = document.getElementById('pwa-install-btn');
-  const rulesBtn = document.getElementById('rules-install-btn');
+  const t = str();
+  const statusEl = document.getElementById('pwa-status-line');
+  const installBtn = document.getElementById('settings-install-btn');
+  const installLabel = document.getElementById('settings-install-label');
   const installed = isStandaloneMode();
-  const canShow = !installed && (!!deferredInstallPrompt || isIOSDevice());
 
-  if (headerBtn) headerBtn.style.display = canShow ? 'inline-flex' : 'none';
-  if (rulesBtn) rulesBtn.style.display = canShow ? 'inline-flex' : 'none';
+  if (statusEl) {
+    if (installed) statusEl.textContent = t.pwaStatusStandalone;
+    else if (!navigator.onLine) statusEl.textContent = t.pwaStatusOffline;
+    else statusEl.textContent = t.pwaStatusOnline;
+  }
+
+  if (installBtn && installLabel) {
+    if (installed) {
+      installBtn.disabled = true;
+      installLabel.textContent = t.settingsInstalledBtn;
+    } else {
+      installBtn.disabled = false;
+      installLabel.textContent = t.settingsInstallBtn;
+    }
+  }
 }
 
 async function handlePWAInstallClick() {
   sounds.playClick();
+  if (isStandaloneMode()) return;
+
   if (deferredInstallPrompt) {
-    await deferredInstallPrompt.prompt();
-    const { outcome } = await deferredInstallPrompt.userChoice;
-    if (outcome === 'accepted') {
-      deferredInstallPrompt = null;
-      updatePWAInstallUI();
-    }
-    return;
+    try {
+      await deferredInstallPrompt.prompt();
+      const { outcome } = await deferredInstallPrompt.userChoice;
+      if (outcome === 'accepted') {
+        deferredInstallPrompt = null;
+        updatePWAInstallUI();
+        closeSettingsModal();
+      }
+      return;
+    } catch (e) {}
   }
-  if (isIOSDevice() && !isStandaloneMode()) {
-    const modal = document.getElementById('ios-install-modal');
-    if (modal) modal.classList.add('open');
-  }
+
+  // Fallback: show tailored iOS Safari or browser install guide
+  closeSettingsModal();
+  const t = str();
+  const ios = isIOSDevice();
+  const setText = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
+  const setHTML = (id, val) => { const el = document.getElementById(id); if (el) el.innerHTML = val; };
+  setText('ios-modal-title', ios ? t.iosTitle : t.genericInstallTitle);
+  setText('ios-modal-intro', ios ? t.iosIntro : t.genericInstallIntro);
+  setHTML('ios-step-1', ios ? t.iosStep1 : t.genericStep1);
+  setHTML('ios-step-2', ios ? t.iosStep2 : t.genericStep2);
+  setHTML('ios-step-3', ios ? t.iosStep3 : t.genericStep3);
+  document.getElementById('ios-install-modal')?.classList.add('open');
 }
 
 function closeIOSInstallModal() {
   sounds.playClick();
-  const modal = document.getElementById('ios-install-modal');
-  if (modal) modal.classList.remove('open');
+  document.getElementById('ios-install-modal')?.classList.remove('open');
 }
 
 async function reinstallApp() {
   sounds.playClick();
   const t = str();
   const btn = document.getElementById('reinstall-app-btn');
+  const btnLabel = document.getElementById('settings-reinstall-label');
   const statusEl = document.getElementById('reinstall-status');
 
   const showStatus = (text, isError = false) => {
@@ -2317,55 +2775,85 @@ async function reinstallApp() {
     return;
   }
 
-  if (btn) {
-    btn.disabled = true;
-    btn.textContent = t.rulesReinstallingBtn;
-  }
+  if (btn) btn.disabled = true;
+  if (btnLabel) btnLabel.textContent = t.settingsReinstallingBtn;
   showStatus(t.reinstallProgress);
 
+  // Snapshot all saves for THIS app strictly in memory so they are guaranteed intact
+  const savedBackup = {
+    state: localStorage.getItem(STORAGE_KEY),
+    roster: localStorage.getItem(ROSTER_KEY),
+    settings: localStorage.getItem(SETTINGS_KEY)
+  };
+
   try {
-    // Only clear caches and Service Workers belonging to THIS app (safe for multi-app GitHub Pages)
-    const appScope = new URL('./', window.location.href).href;
+    const appScopeUrl = new URL('./', window.location.href);
+    const appScope = appScopeUrl.href;
+    const scopeSlug = appScopeUrl.pathname.replace(/[^a-z0-9]/gi, '_').replace(/^_+|_+$/g, '') || 'root';
+
+    // Strictly remove ONLY caches belonging to THIS app & scope (other GitHub Pages apps remain 100% untouched)
     if ('caches' in window) {
       const cacheNames = await caches.keys();
       await Promise.all(
         cacheNames
-          .filter(name => name.startsWith('cathwocom-lovlyu-na-slove') || name.includes(appScope))
+          .filter(name => {
+            const isScopedMatch = name.startsWith('cathwocom-lovlyu-na-slove-') && name.endsWith(`-${scopeSlug}`);
+            const isLegacyExact = name === 'cathwocom-lovlyu-na-slove-v4' || name === 'cathwocom-lovlyu-na-slove-v3';
+            return isScopedMatch || isLegacyExact;
+          })
           .map(name => caches.delete(name))
       );
     }
+
+    // Strictly unregister ONLY the Service Worker registered for THIS exact app scope
     if ('serviceWorker' in navigator) {
       const registrations = await navigator.serviceWorker.getRegistrations();
       await Promise.all(
         registrations
-          .filter(reg => reg.scope === appScope || reg.scope.startsWith(appScope))
+          .filter(reg => reg.scope === appScope)
           .map(reg => reg.unregister())
       );
     }
+
+    // Guarantee all local saves remain restored in localStorage
+    if (savedBackup.state !== null) localStorage.setItem(STORAGE_KEY, savedBackup.state);
+    if (savedBackup.roster !== null) localStorage.setItem(ROSTER_KEY, savedBackup.roster);
+    if (savedBackup.settings !== null) localStorage.setItem(SETTINGS_KEY, savedBackup.settings);
+
+    isIntentionalReload = true;
     window.location.reload();
   } catch (err) {
     console.error('Reinstall error:', err);
-    if (btn) {
-      btn.disabled = false;
-      btn.textContent = t.rulesReinstallBtn;
-    }
+    if (btn) btn.disabled = false;
+    if (btnLabel) btnLabel.textContent = t.settingsReinstallBtn;
     showStatus(t.reinstallFailErr, true);
   }
 }
 
 // =============================================================================
-// 16. INITIALIZATION & GLOBAL EXPORTS
+// 20. INITIALIZATION & GLOBAL EXPORTS
 // =============================================================================
 
 Object.assign(window, {
   openResetModal,
   closeResetModal,
+  goToHomeFromModal,
   resetEntireGame,
+  openSettingsModal,
+  closeSettingsModal,
+  openRulesFromSettings,
+  openSymbolsFromSettings,
   toggleLanguage,
   toggleMute,
-  toggleTheme,
+  toggleVibration,
+  toggleWakeLock,
+  toggleReloadGuard,
+  setThemeMode,
   setStage,
-  setAppView,
+  openUtilityView,
+  exitUtilityView,
+  resumeSavedGame,
+  setRoundDuration,
   openRulesModal,
   closeRulesModal,
   showCategoryModal,
@@ -2387,9 +2875,10 @@ Object.assign(window, {
   rollSingleDie,
   pickDie,
   unpickDie,
-  proceedToStage3,
+  proceedToRoundBrief,
+  startRoundTimerScreen,
   drawNewLetter,
-  startTimerAndScroll,
+  resumeRoundTimer,
   startStandaloneTimer,
   pauseTimer,
   resetStandaloneTimer,
@@ -2417,15 +2906,20 @@ window.addEventListener('appinstalled', () => {
   updatePWAInstallUI();
 });
 
+window.addEventListener('online', updatePWAInstallUI);
+window.addEventListener('offline', updatePWAInstallUI);
+
 window.addEventListener('DOMContentLoaded', () => {
   loadSettings();
   syncPlaceholderPlayerNames(currentLang);
   syncDeckLanguage(currentLang);
   applyStaticTranslations();
+  syncSettingsUI();
   setupTimerInterval();
-  wakeLock.request();
+  setupReloadGuard();
+  if (wakeLock.enabled) wakeLock.request();
 
-  // Register vanilla Service Worker for offline PWA autonomy (works directly on GitHub Pages with no build step)
+  // Register scoped vanilla Service Worker (zero-build GitHub Pages "Deploy from a branch" compatible)
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker
       .register('./sw.js', { scope: './' })
@@ -2435,19 +2929,6 @@ window.addEventListener('DOMContentLoaded', () => {
         }
       })
       .catch(() => {});
-  }
-
-  // Sync initial sound and theme icons (vibration is always on by default)
-  const muteBtn = document.getElementById('mute-toggle-btn');
-  if (muteBtn) {
-    muteBtn.innerHTML = sounds.isMuted ? UI_ICONS.volumeX : UI_ICONS.volume2;
-    muteBtn.style.color = sounds.isMuted ? 'var(--rose-primary)' : '';
-  }
-
-  const themeBtn = document.getElementById('theme-toggle-btn');
-  if (themeBtn) {
-    const currentTheme = document.documentElement.getAttribute('data-theme');
-    themeBtn.innerHTML = currentTheme === 'dark' ? UI_ICONS.sun : UI_ICONS.moon;
   }
 
   updatePWAInstallUI();
